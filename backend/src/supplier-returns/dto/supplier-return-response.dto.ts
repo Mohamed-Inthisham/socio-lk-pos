@@ -57,6 +57,7 @@ export class SupplierReturnSummaryDto {
   id!: string;
   return_number!: string;
   stock_purchase_id!: string;
+  returned_quantity!: number;
   purchase!: SupplierReturnPurchaseSummaryDto;
   reason_code!: SupplierReturnReason;
   note!: string | null;

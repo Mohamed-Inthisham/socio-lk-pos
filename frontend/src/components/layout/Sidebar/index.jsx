@@ -18,6 +18,7 @@ import {
   UserCog,
   Boxes,
   Smartphone,
+  RotateCcw,
 } from "lucide-react";
 import Tooltip from "../../common/Tooltip";
 import useLayoutStore from "../../../store/zustand/layoutStore";
@@ -94,6 +95,11 @@ const NAV_ITEMS = [
     label: "Stock purchases",
     icon: ShoppingCart,
     roles: ["admin", "manager"],
+  },
+  {
+    to: "/supplier-returns",
+    label: "Supplier returns",
+    icon: RotateCcw,
   },
   {
     label: "Sales",
