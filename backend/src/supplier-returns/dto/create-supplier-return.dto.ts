@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -25,15 +26,29 @@ const trimNote = (value: unknown): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class CreateSupplierReturnLineDto {
+  @ApiProperty({ format: 'uuid' })
   @IsUUID()
   stock_purchase_item_id!: string;
 
+  @ApiProperty({ minimum: 1, maximum: 1_000_000 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(1_000_000)
   quantity!: number;
 
+  @ApiProperty({
+    minimum: 0,
+    maximum: 1_000_000,
+    description: 'Quantity returned without an identified product unit.',
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  pooled_quantity!: number;
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid' })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(200)
@@ -62,7 +77,13 @@ class SupplierReturnLinesAreConsistent implements ValidatorConstraintInterface {
 
       const unitIds = line.product_unit_ids ?? [];
       if (!Array.isArray(unitIds)) return false;
-      if (unitIds.length > line.quantity) return false;
+      if (
+        !Number.isInteger(line.pooled_quantity) ||
+        line.pooled_quantity < 0 ||
+        unitIds.length + line.pooled_quantity !== line.quantity
+      ) {
+        return false;
+      }
       for (const unitId of unitIds) {
         if (typeof unitId !== 'string') continue;
         const canonicalUnitId = unitId.toLowerCase();

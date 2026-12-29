@@ -2290,6 +2290,91 @@ describe('StockService', () => {
       });
     });
 
+    describe('applySupplierReturn', () => {
+      const movement = {
+        type: StockMovementType.SUPPLIER_RETURN,
+        referenceType: StockMovementReferenceType.SUPPLIER_RETURN,
+        referenceId: 'return-line-1',
+        createdById: 'manager-1',
+        reasonCode: 'DAMAGED',
+      };
+
+      it('decrements stock and writes the matching append-only movement', async () => {
+        const qb = lockQB(stockRow({ quantity: 5 }));
+        mockManager.createQueryBuilder.mockReturnValueOnce(qb);
+
+        await service.applySupplierReturn(
+          mockManager as never,
+          'p1',
+          'b1',
+          -2,
+          movement,
+        );
+
+        expect(qb.setLock).toHaveBeenCalledWith('pessimistic_write');
+        expect(mockManager.update).toHaveBeenCalledWith(Stock, 'stock-1', {
+          quantity: 3,
+        });
+        expect(ledgerRows()).toEqual([
+          expect.objectContaining({
+            movement_type: 'SUPPLIER_RETURN',
+            reference_type: 'SUPPLIER_RETURN',
+            reference_id: 'return-line-1',
+            quantity_delta: -2,
+            quantity_before: 5,
+            quantity_after: 3,
+            stock_managed: true,
+          }),
+        ]);
+      });
+
+      it('records an inspection unit with zero quantity delta', async () => {
+        mockManager.createQueryBuilder.mockReturnValueOnce(
+          lockQB(stockRow({ quantity: 4 })),
+        );
+
+        await service.applySupplierReturn(mockManager as never, 'p1', 'b1', 0, {
+          ...movement,
+          unit: {
+            id: 'unit-1',
+            from: ProductUnitStatus.INSPECTION,
+            to: ProductUnitStatus.SUPPLIER_RETURNED,
+          },
+        });
+
+        expect(mockManager.update).not.toHaveBeenCalled();
+        expect(ledgerRows()[0]).toEqual(
+          expect.objectContaining({
+            product_unit_id: 'unit-1',
+            quantity_delta: 0,
+            quantity_before: 4,
+            quantity_after: 4,
+            unit_status_from: 'INSPECTION',
+            unit_status_to: 'SUPPLIER_RETURNED',
+          }),
+        );
+      });
+
+      it('rejects a stock row with tracking disabled', async () => {
+        mockManager.createQueryBuilder.mockReturnValueOnce(
+          lockQB(stockRow({ quantity: 4, manage_stock: false })),
+        );
+
+        await expect(
+          service.applySupplierReturn(
+            mockManager as never,
+            'p1',
+            'b1',
+            -1,
+            movement,
+          ),
+        ).rejects.toMatchObject({
+          response: { code: 'STOCK_TRACKING_DISABLED' },
+        });
+        expect(ledgerRows()).toEqual([]);
+      });
+    });
+
     describe('recordUnitEvent', () => {
       const phoneReturned = {
         type: StockMovementType.CUSTOMER_RETURN,
