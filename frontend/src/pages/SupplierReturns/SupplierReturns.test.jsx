@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import SupplierReturns from "./index";
 import { authState, branchesState, renderWithProviders } from "../../test/renderWithProviders";
 import { adminUser, cashierUser, mainShop } from "../../test/fixtures";
@@ -29,5 +30,14 @@ describe("SupplierReturns page", () => {
     renderWithProviders(<SupplierReturns />, { route: "/supplier-returns", preloadedState: { auth: authState(cashierUser), branches: branchesState([mainShop]) } });
     expect(await screen.findByRole("heading", { name: "Supplier returns" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New supplier return" })).not.toBeInTheDocument();
+  });
+
+  it("sends search and reason filters to the paginated API", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SupplierReturns />, { route: "/supplier-returns", preloadedState: { auth: authState(adminUser), branches: branchesState([mainShop]) } });
+    await screen.findByRole("heading", { name: "Supplier returns" });
+    await user.type(screen.getByRole("searchbox", { name: "Search supplier returns" }), "SP-1001");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Filter by reason" }), "DAMAGED");
+    await waitFor(() => expect(supplierReturnsService.listSupplierReturns).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: "SP-1001", reasonCode: "DAMAGED" })));
   });
 });

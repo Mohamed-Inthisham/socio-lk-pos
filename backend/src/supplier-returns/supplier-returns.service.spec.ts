@@ -147,6 +147,12 @@ const makeService = (options?: {
     innerJoinAndSelect: jest.fn().mockReturnThis(),
     leftJoinAndSelect: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    skip: jest.fn().mockReturnThis(),
+    take: jest.fn().mockReturnThis(),
+    getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
     getOne: jest
       .fn()
       .mockResolvedValue(options?.detail ?? detailsRecord(selectedItem)),
@@ -228,6 +234,113 @@ describe('SupplierReturnsService', () => {
       }),
     );
     expect(manager.getRepository).toHaveBeenCalled();
+  });
+
+  it('executes the grouped six-field search predicate before pagination and combines all filters', async () => {
+    const { service, repoQueryBuilder } = makeService();
+    repoQueryBuilder.getManyAndCount.mockResolvedValue([[detailsRecord()], 1]);
+
+    const result = await service.findAll(
+      {
+        page: 2,
+        limit: 1,
+        search: '  SP-1001  ',
+        reasonCode: SupplierReturnReason.DAMAGED,
+        branchId: BRANCH_ID,
+        purchaseId: PURCHASE_ID,
+        supplierId: SUPPLIER_ID,
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+      },
+      actor,
+    );
+
+    expect(result.data[0].returned_quantity).toBe(2);
+    expect(repoQueryBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('supplierReturn.reason_code'),
+      { reasonCode: SupplierReturnReason.DAMAGED },
+    );
+    const searchBracket = repoQueryBuilder.andWhere.mock.calls.find(
+      ([condition]) => typeof condition === 'object',
+    )?.[0] as {
+      whereFactory: (queryBuilder: {
+        where: (...args: unknown[]) => unknown;
+        orWhere: (...args: unknown[]) => unknown;
+      }) => void;
+    };
+    expect(searchBracket).toBeDefined();
+    const searchWhere = {
+      where: jest.fn().mockReturnThis(),
+      orWhere: jest.fn().mockReturnThis(),
+    };
+    searchBracket.whereFactory(searchWhere);
+    expect(searchWhere.where).toHaveBeenCalledWith(
+      'supplierReturn.return_number ILIKE :search',
+      { search: '%SP-1001%' },
+    );
+    expect(searchWhere.orWhere).toHaveBeenNthCalledWith(
+      1,
+      'CAST(supplierReturn.stock_purchase_id AS TEXT) ILIKE :search',
+      { search: '%SP-1001%' },
+    );
+    expect(searchWhere.orWhere).toHaveBeenNthCalledWith(
+      2,
+      'purchase.purchase_number ILIKE :search',
+      { search: '%SP-1001%' },
+    );
+    expect(searchWhere.orWhere).toHaveBeenNthCalledWith(
+      3,
+      'supplier.name ILIKE :search',
+      { search: '%SP-1001%' },
+    );
+    expect(searchWhere.orWhere).toHaveBeenNthCalledWith(
+      4,
+      'branch.name ILIKE :search',
+      { search: '%SP-1001%' },
+    );
+    expect(searchWhere.orWhere).toHaveBeenNthCalledWith(
+      5,
+      'creator.full_name ILIKE :search',
+      { search: '%SP-1001%' },
+    );
+    expect(repoQueryBuilder.andWhere).toHaveBeenCalledWith(
+      'purchase.branch_id = :branchId',
+      { branchId: BRANCH_ID },
+    );
+    expect(repoQueryBuilder.andWhere).toHaveBeenCalledWith(
+      'purchase.id = :purchaseId',
+      { purchaseId: PURCHASE_ID },
+    );
+    expect(repoQueryBuilder.andWhere).toHaveBeenCalledWith(
+      'purchase.supplier_id = :supplierId',
+      { supplierId: SUPPLIER_ID },
+    );
+    expect(repoQueryBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('supplierReturn.created_at'),
+      { startDate: '2026-11-01' },
+    );
+    expect(repoQueryBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('supplierReturn.created_at'),
+      { endDate: '2026-11-30' },
+    );
+    expect(repoQueryBuilder.andWhere.mock.invocationCallOrder[0]).toBeLessThan(
+      repoQueryBuilder.skip.mock.invocationCallOrder[0],
+    );
+    expect(repoQueryBuilder.skip).toHaveBeenCalledWith(1);
+    expect(repoQueryBuilder.take).toHaveBeenCalledWith(1);
+    expect(repoQueryBuilder.orderBy).toHaveBeenCalledWith(
+      'supplierReturn.created_at',
+      'DESC',
+    );
+  });
+
+  it('does not add a predicate for a whitespace-only search', async () => {
+    const { service, repoQueryBuilder } = makeService();
+    await service.findAll(
+      { page: 1, limit: 20, search: '   ' },
+      { ...actor, role: UserRole.ADMIN, branch_id: null },
+    );
+    expect(repoQueryBuilder.andWhere).not.toHaveBeenCalled();
   });
 
   it('rejects a purchase item from a different purchase inside the transaction', async () => {

@@ -22,19 +22,16 @@ export default function SupplierReturns() {
   const load = useCallback(async () => {
     setStatus("loading"); setError("");
     try {
-      const response = await listSupplierReturns({ page: query.page, limit: query.limit, ...(query.reasonCode && { reasonCode: query.reasonCode }) });
+      const search = query.search.trim();
+      const response = await listSupplierReturns({ page: query.page, limit: query.limit, ...(search && { search }), ...(query.reasonCode && { reasonCode: query.reasonCode }) });
       setResult(response); setStatus("ready");
     } catch (err) { setError(err.response?.data?.message || "Couldn’t load supplier returns."); setStatus("error"); }
-  }, [query.page, query.limit, query.reasonCode]);
+  }, [query.page, query.limit, query.search, query.reasonCode]);
   // The effect synchronizes the page with the backend whenever filters change.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load(); }, [load]);
 
-  const rows = useMemo(() => {
-    const search = query.search.trim().toLowerCase();
-    if (!search) return result.data;
-    return result.data.filter((row) => [row.return_number, row.stock_purchase_id, row.purchase?.purchase_number, row.purchase?.supplier?.name, row.purchase?.branch?.name, row.created_by?.full_name].some((value) => String(value || "").toLowerCase().includes(search)));
-  }, [result.data, query.search]);
+  const rows = useMemo(() => result.data, [result.data]);
   const columns = useMemo(() => [
     { key: "return_number", header: "Return", primary: true, render: (row) => <span className="font-semibold text-slate-900 dark:text-slate-100">{row.return_number}</span> },
     { key: "purchase", header: "Purchase", render: (row) => row.purchase?.purchase_number || "—" },

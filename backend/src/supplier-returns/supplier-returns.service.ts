@@ -10,6 +10,7 @@ import {
   DataSource,
   EntityManager,
   In,
+  Brackets,
   QueryFailedError,
   Repository,
 } from 'typeorm';
@@ -209,6 +210,7 @@ export class SupplierReturnsService {
       throw new BadRequestException('startDate must not be after endDate.');
     }
     const branchId = scopeBranch(actor, query.branchId);
+    const search = query.search?.trim();
     const qb = this.returnsRepository
       .createQueryBuilder('supplierReturn')
       .innerJoinAndSelect('supplierReturn.purchase', 'purchase')
@@ -216,6 +218,34 @@ export class SupplierReturnsService {
       .innerJoinAndSelect('purchase.branch', 'branch')
       .innerJoinAndSelect('supplierReturn.created_by', 'creator')
       .leftJoinAndSelect('supplierReturn.lines', 'line');
+
+    if (search) {
+      const searchPattern = `%${search}%`;
+      qb.andWhere(
+        new Brackets((searchQb) => {
+          searchQb
+            .where('supplierReturn.return_number ILIKE :search', {
+              search: searchPattern,
+            })
+            .orWhere(
+              'CAST(supplierReturn.stock_purchase_id AS TEXT) ILIKE :search',
+              { search: searchPattern },
+            )
+            .orWhere('purchase.purchase_number ILIKE :search', {
+              search: searchPattern,
+            })
+            .orWhere('supplier.name ILIKE :search', {
+              search: searchPattern,
+            })
+            .orWhere('branch.name ILIKE :search', {
+              search: searchPattern,
+            })
+            .orWhere('creator.full_name ILIKE :search', {
+              search: searchPattern,
+            });
+        }),
+      );
+    }
 
     if (branchId) qb.andWhere('purchase.branch_id = :branchId', { branchId });
     if (query.purchaseId) {
