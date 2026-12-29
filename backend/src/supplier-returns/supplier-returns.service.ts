@@ -214,7 +214,8 @@ export class SupplierReturnsService {
       .innerJoinAndSelect('supplierReturn.purchase', 'purchase')
       .innerJoinAndSelect('purchase.supplier', 'supplier')
       .innerJoinAndSelect('purchase.branch', 'branch')
-      .innerJoinAndSelect('supplierReturn.created_by', 'creator');
+      .innerJoinAndSelect('supplierReturn.created_by', 'creator')
+      .leftJoinAndSelect('supplierReturn.lines', 'line');
 
     if (branchId) qb.andWhere('purchase.branch_id = :branchId', { branchId });
     if (query.purchaseId) {
@@ -941,6 +942,10 @@ export class SupplierReturnsService {
       id: record.id,
       return_number: record.return_number,
       stock_purchase_id: record.stock_purchase_id,
+      returned_quantity: (record.lines ?? []).reduce(
+        (total, line) => total + Number(line.quantity),
+        0,
+      ),
       purchase: this.purchaseSummary(record.purchase),
       reason_code: record.reason_code,
       note: record.note,

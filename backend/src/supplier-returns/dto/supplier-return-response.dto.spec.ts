@@ -73,7 +73,27 @@ const mapResponse = (role: UserRole) =>
     }
   ).toResponse(sensitiveReturn, role);
 
+const mapSummary = (lines: Array<{ quantity: number; units?: unknown[] }>) =>
+  (
+    service as unknown as {
+      toSummary(record: SupplierReturn): unknown;
+    }
+  ).toSummary({ ...sensitiveReturn, lines } as unknown as SupplierReturn) as {
+    returned_quantity: number;
+  };
+
 describe('Supplier Returns role-safe response mapping', () => {
+  it.each([
+    ['one identified serial unit', [{ quantity: 1, units: [{ id: 'unit-1' }] }], 1],
+    ['multiple identified units', [{ quantity: 2, units: [{ id: 'unit-1' }, { id: 'unit-2' }] }], 2],
+    ['unidentified quantity', [{ quantity: 3, units: [] }], 3],
+    ['mixed identified and unidentified quantity', [{ quantity: 3, units: [{ id: 'unit-1' }] }], 3],
+    ['multiple lines', [{ quantity: 1 }, { quantity: 4 }], 5],
+    ['no lines', [], 0],
+  ])('summary reports %s by summing line quantities', (_label, lines, expected) => {
+    expect(mapSummary(lines as Array<{ quantity: number; units?: unknown[] }>).returned_quantity).toBe(expected);
+  });
+
   it.each([UserRole.ADMIN, UserRole.MANAGER])(
     '%s receives the authorized return cost snapshot without nested purchase costs',
     (role) => {

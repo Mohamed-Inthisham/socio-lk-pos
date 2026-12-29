@@ -33,6 +33,9 @@ import Users from "./pages/Users";
 import StockPurchases from "./pages/StockPurchases";
 import StockPurchaseCreate from "./pages/StockPurchaseCreate";
 import StockPurchaseDetail from "./pages/StockPurchaseDetail";
+import SupplierReturns from "./pages/SupplierReturns";
+import SupplierReturnCreate from "./pages/SupplierReturnCreate";
+import SupplierReturnDetail from "./pages/SupplierReturnDetail";
 import { restoreSession } from "./store/slices/authSlice";
 import { fetchBranches } from "./store/slices/branchesSlice";
 
@@ -191,6 +194,16 @@ function App() {
             </RoleProtectedRoute>
           }
         />
+        <Route path="/supplier-returns" element={<SupplierReturns />} />
+        <Route
+          path="/supplier-returns/new"
+          element={
+            <RoleProtectedRoute allowedRoles={["admin", "manager"]}>
+              <SupplierReturnCreate />
+            </RoleProtectedRoute>
+          }
+        />
+        <Route path="/supplier-returns/:id" element={<SupplierReturnDetail />} />
         <Route
           path="/inventory"
           element={
