@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+/* eslint-disable react-hooks/set-state-in-effect */
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Building2, CalendarDays, Plus, Truck } from "lucide-react";
 import Button from "../../components/common/Button";
@@ -37,18 +38,63 @@ export default function StockPurchaseDetail() {
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [supplierReturns, setSupplierReturns] = useState({ data: [], meta: {} });
   const [returnableItems, setReturnableItems] = useState([]);
+  const [supplierReturnsStatus, setSupplierReturnsStatus] = useState("loading");
+  const [supplierReturnsError, setSupplierReturnsError] = useState("");
+  const [returnableItemsStatus, setReturnableItemsStatus] = useState("loading");
+  const [returnableItemsError, setReturnableItemsError] = useState("");
+  const mountedRef = useRef(true);
+  const supplierReturnsRequestRef = useRef(0);
+  const returnableItemsRequestRef = useRef(0);
+  const latestPurchaseIdRef = useRef(id);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    latestPurchaseIdRef.current = id;
+    supplierReturnsRequestRef.current += 1;
+    returnableItemsRequestRef.current += 1;
+  }, [id]);
+
+  const loadSupplierReturns = useCallback(async () => {
+    const requestId = ++supplierReturnsRequestRef.current;
+    setSupplierReturnsStatus("loading");
+    setSupplierReturnsError("");
+    try {
+      const result = await listPurchaseSupplierReturns(id, { page: 1, limit: 50 });
+      if (!mountedRef.current || requestId !== supplierReturnsRequestRef.current || latestPurchaseIdRef.current !== id) return;
+      setSupplierReturns(result);
+      setSupplierReturnsStatus("ready");
+    } catch (err) {
+      if (!mountedRef.current || requestId !== supplierReturnsRequestRef.current || latestPurchaseIdRef.current !== id) return;
+      setSupplierReturnsStatus("error");
+      setSupplierReturnsError(err.response?.data?.message || "Couldn't load supplier return history.");
+    }
+  }, [id]);
+
+  const loadReturnableItems = useCallback(async () => {
+    const requestId = ++returnableItemsRequestRef.current;
+    setReturnableItemsStatus("loading");
+    setReturnableItemsError("");
+    try {
+      const returnable = await getPurchaseReturnableItems(id);
+      if (!mountedRef.current || requestId !== returnableItemsRequestRef.current || latestPurchaseIdRef.current !== id) return;
+      setReturnableItems(returnable.items || []);
+      setReturnableItemsStatus("ready");
+    } catch (err) {
+      if (!mountedRef.current || requestId !== returnableItemsRequestRef.current || latestPurchaseIdRef.current !== id) return;
+      setReturnableItemsStatus("error");
+      setReturnableItemsError(err.response?.data?.message || "Couldn't load returnable inventory.");
+    }
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
       const result = await getStockPurchase(id);
       setPurchase(result);
-      try {
-        setSupplierReturns(await listPurchaseSupplierReturns(id, { page: 1, limit: 50 }));
-        const returnable = await getPurchaseReturnableItems(id);
-        setReturnableItems(returnable.items || []);
-      } catch {
-        setSupplierReturns({ data: [], meta: {} });
-      }
       setError("");
       setStatus("ready");
     } catch (err) {
@@ -58,6 +104,10 @@ export default function StockPurchaseDetail() {
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    loadSupplierReturns();
+    loadReturnableItems();
+  }, [loadSupplierReturns, loadReturnableItems]);
 
   const resolveCheque = async (paymentId, nextStatus) => {
     try {
@@ -167,8 +217,14 @@ export default function StockPurchaseDetail() {
           <div><h2 className="font-semibold">Supplier returns</h2><p className="mt-1 text-xs text-slate-500">Returns recorded against this purchase.</p></div>
           <Button icon={Plus} label="Start supplier return" onClick={() => navigate(`/supplier-returns/new?purchaseId=${purchase.id}`)} />
         </div>
-        {returnableItems.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{returnableItems.map((item) => <div key={item.stock_purchase_item_id} className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800"><p className="font-medium">{item.product?.name}</p><p className="mt-1 text-xs text-slate-500">Returned {item.returned_quantity} · Remaining {item.remaining_quantity}</p></div>)}</div>}
-        {supplierReturns.data?.length === 0 ? <p className="text-sm text-slate-500">No supplier returns have been recorded.</p> : <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-700 dark:border-slate-700">{supplierReturns.data.map((entry) => <button type="button" key={entry.id} onClick={() => navigate(`/supplier-returns/${entry.id}`)} className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800"><span><span className="font-medium">{entry.return_number}</span><span className="ml-3 text-sm text-slate-500">{reasonLabels[entry.reason_code] || entry.reason_code}</span></span><span className="text-xs text-slate-500">{dateLabel(entry.created_at)}</span></button>)}</div>}
+        {returnableItemsStatus === "loading" && <p className="text-sm text-slate-500">Loading returnable inventory…</p>}
+        {returnableItemsStatus === "error" && <div className="space-y-2"><p role="alert" className="text-sm text-red-700 dark:text-red-300">{returnableItemsError}</p><Button size="sm" variant="secondary" label="Retry returnable inventory" onClick={loadReturnableItems} /></div>}
+        {returnableItemsStatus === "ready" && returnableItems.length === 0 && <p className="text-sm text-slate-500">No returnable inventory is available.</p>}
+        {(returnableItemsStatus === "ready" || (returnableItemsStatus === "error" && returnableItems.length > 0)) && returnableItems.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{returnableItems.map((item) => <div key={item.stock_purchase_item_id} className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800"><p className="font-medium">{item.product?.name}</p><p className="mt-1 text-xs text-slate-500">Returned {item.returned_quantity} · Remaining {item.remaining_quantity}</p></div>)}</div>}
+        {supplierReturnsStatus === "loading" && <p className="text-sm text-slate-500">Loading supplier return history…</p>}
+        {supplierReturnsStatus === "error" && <div className="space-y-2"><p role="alert" className="text-sm text-red-700 dark:text-red-300">{supplierReturnsError}</p><Button size="sm" variant="secondary" label="Retry supplier return history" onClick={loadSupplierReturns} /></div>}
+        {supplierReturnsStatus === "ready" && supplierReturns.data?.length === 0 && <p className="text-sm text-slate-500">No supplier returns have been recorded.</p>}
+        {(supplierReturnsStatus === "ready" || (supplierReturnsStatus === "error" && supplierReturns.data?.length > 0)) && supplierReturns.data?.length > 0 && <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-700 dark:border-slate-700">{supplierReturns.data.map((entry) => <button type="button" key={entry.id} onClick={() => navigate(`/supplier-returns/${entry.id}`)} className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800"><span><span className="font-medium">{entry.return_number}</span><span className="ml-3 text-sm text-slate-500">{reasonLabels[entry.reason_code] || entry.reason_code}</span></span><span className="text-xs text-slate-500">{dateLabel(entry.created_at)}</span></button>)}</div>}
       </section>
 
       {purchase.notes && <section className={`${panel} p-5`}><h2 className="font-semibold">Notes</h2><p className="mt-2 whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">{purchase.notes}</p></section>}

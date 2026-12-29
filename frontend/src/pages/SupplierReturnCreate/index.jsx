@@ -60,6 +60,12 @@ export default function SupplierReturnCreate() {
       const pooled = Number(line.pooled_quantity || 0);
       if (!Number.isInteger(quantity) || quantity < 1) return `${item.product.name}: quantity must be a positive integer.`;
       if (quantity > item.returnable_quantity) return `${item.product.name}: quantity exceeds the returnable quantity.`;
+      const rawRemainingPooled = item.remaining_pooled_quantity;
+      const remainingPooledText = typeof rawRemainingPooled === "string" ? rawRemainingPooled.trim() : null;
+      if (rawRemainingPooled === null || rawRemainingPooled === undefined || (remainingPooledText !== null && !/^-?\d+$/.test(remainingPooledText)) || (remainingPooledText === null && typeof rawRemainingPooled !== "number")) return `${item.product.name}: remaining unidentified quantity is unavailable.`;
+      const remainingPooled = Number(remainingPooledText ?? rawRemainingPooled);
+      if (!Number.isInteger(remainingPooled) || remainingPooled < 0) return `${item.product.name}: remaining unidentified quantity is unavailable.`;
+      if (pooled > remainingPooled) return `${item.product.name}: unidentified quantity exceeds the remaining unidentified quantity.`;
       if (line.product_unit_ids.length + pooled !== quantity) return `${item.product.name}: identified units plus unidentified quantity must equal quantity.`;
       if (item.product.tracking_method === "IMEI" && (pooled > 0 || line.product_unit_ids.length !== quantity)) return `${item.product.name}: IMEI returns require identified units.`;
     }

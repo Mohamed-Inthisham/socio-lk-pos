@@ -4,12 +4,22 @@ import {
   IsEnum,
   IsOptional,
   IsUUID,
+  IsString,
+  MaxLength,
   Matches,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { SupplierReturnReason } from '../enums/supplier-return-reason.enum';
 
 export class ListSupplierReturnsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    description: 'Search return, purchase, supplier, branch, or creator text.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()
