@@ -87,6 +87,58 @@ describe('ProductUnitsService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('markSupplierReturned', () => {
+    const makeManager = (unit: Partial<ProductUnit> | null) => {
+      const qb = {
+        setLock: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest
+          .fn()
+          .mockResolvedValue(unit ? { id: 'unit-1', ...unit } : null),
+      };
+      return {
+        manager: {
+          createQueryBuilder: jest.fn(() => qb),
+          update: jest.fn().mockResolvedValue({ affected: 1 }),
+        },
+        qb,
+      };
+    };
+
+    it.each([ProductUnitStatus.IN_STOCK, ProductUnitStatus.INSPECTION])(
+      'transitions %s to SUPPLIER_RETURNED and reports the prior status',
+      async (status) => {
+        const { manager, qb } = makeManager({ status });
+
+        await expect(
+          service.markSupplierReturned(
+            manager as unknown as EntityManager,
+            'unit-1',
+          ),
+        ).resolves.toBe(status);
+
+        expect(qb.setLock).toHaveBeenCalledWith('pessimistic_write');
+        expect(manager.update).toHaveBeenCalledWith(ProductUnit, 'unit-1', {
+          status: ProductUnitStatus.SUPPLIER_RETURNED,
+        });
+      },
+    );
+
+    it('rejects statuses outside the supplier-return state transition', async () => {
+      const { manager } = makeManager({ status: ProductUnitStatus.SOLD });
+
+      await expect(
+        service.markSupplierReturned(
+          manager as unknown as EntityManager,
+          'unit-1',
+        ),
+      ).rejects.toMatchObject({
+        response: { code: 'SUPPLIER_RETURN_UNIT_NOT_ELIGIBLE' },
+      });
+      expect(manager.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('writeOffUnit', () => {
     const initialUnit = {
       id: 'unit-1',

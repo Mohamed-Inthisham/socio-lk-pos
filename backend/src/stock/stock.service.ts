@@ -763,6 +763,64 @@ export class StockService {
     });
   }
 
+  /** Apply one supplier-return quantity or unit movement in the caller's transaction. */
+  async applySupplierReturn(
+    manager: EntityManager,
+    productId: string,
+    branchId: string,
+    quantityDelta: number,
+    movement: StockMovementInput,
+  ): Promise<void> {
+    if (
+      movement.type !== StockMovementType.SUPPLIER_RETURN ||
+      movement.referenceType !== StockMovementReferenceType.SUPPLIER_RETURN
+    ) {
+      throw new BadRequestException('Invalid supplier-return movement.');
+    }
+    if (quantityDelta > 0 || (quantityDelta === 0 && !movement.unit)) {
+      throw new BadRequestException(
+        'A supplier return must remove stock or transition a unit.',
+      );
+    }
+
+    const stock = await manager
+      .createQueryBuilder(Stock, 'stock')
+      .setLock('pessimistic_write')
+      .where('stock.product_id = :productId', { productId })
+      .andWhere('stock.branch_id = :branchId', { branchId })
+      .getOne();
+    if (!stock)
+      throw new NotFoundException('Stock row not found for this return.');
+    if (!stock.manage_stock) {
+      throw new BadRequestException({
+        message:
+          'Supplier returns are unavailable while stock tracking is disabled.',
+        code: 'STOCK_TRACKING_DISABLED',
+      });
+    }
+    if (stock.quantity + quantityDelta < 0) {
+      throw new ConflictException({
+        message: 'There is not enough managed stock available for this return.',
+        code: 'INSUFFICIENT_STOCK',
+        available_quantity: stock.quantity,
+      });
+    }
+
+    if (quantityDelta !== 0) {
+      await manager.update(Stock, stock.id, {
+        quantity: stock.quantity + quantityDelta,
+      });
+    }
+    await insertStockMovement(manager, {
+      productId,
+      branchId,
+      quantityDelta,
+      quantityBefore: stock.quantity,
+      stockManaged: true,
+      movement,
+    });
+  }
+
   /** Apply a write-off transition to an already locked unit and stock row. */
   async writeOffUnit(
     manager: EntityManager,

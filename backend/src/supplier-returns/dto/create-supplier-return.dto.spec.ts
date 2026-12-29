@@ -16,6 +16,7 @@ const payload = (overrides: Record<string, unknown> = {}) => ({
     {
       stock_purchase_item_id: uuid3,
       quantity: 2,
+      pooled_quantity: 2,
       product_unit_ids: [],
     },
   ],
@@ -69,8 +70,8 @@ describe('CreateSupplierReturnDto', () => {
     const duplicatedItem = await validatePayload(
       payload({
         items: [
-          { stock_purchase_item_id: uuid3, quantity: 1 },
-          { stock_purchase_item_id: uuid3, quantity: 1 },
+          { stock_purchase_item_id: uuid3, quantity: 1, pooled_quantity: 1 },
+          { stock_purchase_item_id: uuid3, quantity: 1, pooled_quantity: 1 },
         ],
       }),
     );
@@ -80,11 +81,13 @@ describe('CreateSupplierReturnDto', () => {
           {
             stock_purchase_item_id: uuid3,
             quantity: 1,
+            pooled_quantity: 0,
             product_unit_ids: [uuid1],
           },
           {
             stock_purchase_item_id: uuid2,
             quantity: 1,
+            pooled_quantity: 0,
             product_unit_ids: [uuid1],
           },
         ],
@@ -102,11 +105,13 @@ describe('CreateSupplierReturnDto', () => {
           {
             stock_purchase_item_id: uuid3,
             quantity: 1,
+            pooled_quantity: 0,
             product_unit_ids: [uuid1],
           },
           {
             stock_purchase_item_id: uuid2,
             quantity: 1,
+            pooled_quantity: 0,
             product_unit_ids: [uuid1.toUpperCase()],
           },
         ],
@@ -132,7 +137,12 @@ describe('CreateSupplierReturnDto', () => {
       const { errors } = await validatePayload(
         payload({
           items: [
-            { stock_purchase_item_id: uuid3, quantity: 1, product_unit_ids },
+            {
+              stock_purchase_item_id: uuid3,
+              quantity: 1,
+              pooled_quantity: 0,
+              product_unit_ids,
+            },
           ],
         }),
       );
@@ -144,13 +154,20 @@ describe('CreateSupplierReturnDto', () => {
   it('allows missing and empty product_unit_ids', async () => {
     const missing = await validatePayload(
       payload({
-        items: [{ stock_purchase_item_id: uuid3, quantity: 1 }],
+        items: [
+          { stock_purchase_item_id: uuid3, quantity: 1, pooled_quantity: 1 },
+        ],
       }),
     );
     const empty = await validatePayload(
       payload({
         items: [
-          { stock_purchase_item_id: uuid3, quantity: 1, product_unit_ids: [] },
+          {
+            stock_purchase_item_id: uuid3,
+            quantity: 1,
+            pooled_quantity: 1,
+            product_unit_ids: [],
+          },
         ],
       }),
     );
@@ -166,6 +183,7 @@ describe('CreateSupplierReturnDto', () => {
           {
             stock_purchase_item_id: uuid3,
             quantity: 1,
+            pooled_quantity: 0,
             product_unit_ids: [uuid1, uuid2],
           },
         ],
@@ -173,5 +191,56 @@ describe('CreateSupplierReturnDto', () => {
     );
 
     expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it('accepts a mixed serial return when identified and pooled quantities match', async () => {
+    const { errors } = await validatePayload(
+      payload({
+        items: [
+          {
+            stock_purchase_item_id: uuid3,
+            quantity: 3,
+            pooled_quantity: 2,
+            product_unit_ids: [uuid1],
+          },
+        ],
+      }),
+    );
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('rejects a mismatch between identified, pooled, and requested quantity', async () => {
+    const { errors } = await validatePayload(
+      payload({
+        items: [
+          {
+            stock_purchase_item_id: uuid3,
+            quantity: 3,
+            pooled_quantity: 1,
+            product_unit_ids: [uuid1],
+          },
+        ],
+      }),
+    );
+
+    expect(errors.length).toBeGreaterThan(0);
+  });
+
+  it('accepts an identified IMEI-style return with no pooled remainder', async () => {
+    const { errors } = await validatePayload(
+      payload({
+        items: [
+          {
+            stock_purchase_item_id: uuid3,
+            quantity: 2,
+            pooled_quantity: 0,
+            product_unit_ids: [uuid1, uuid2],
+          },
+        ],
+      }),
+    );
+
+    expect(errors).toHaveLength(0);
   });
 });

@@ -1193,6 +1193,43 @@ export class ProductUnitsService {
   }
 
   /**
+   * Mark an eligible stock-purchase unit as returned to its supplier.
+   * SupplierReturnsService acquires the global stock-then-unit lock order
+   * before calling this method; the row is checked and changed again here
+   * so the transition cannot silently accept an unexpected state.
+   */
+  async markSupplierReturned(
+    manager: EntityManager,
+    unitId: string,
+  ): Promise<ProductUnitStatus> {
+    const unit = await manager
+      .createQueryBuilder(ProductUnit, 'unit')
+      .setLock('pessimistic_write')
+      .where('unit.id = :unitId', { unitId })
+      .getOne();
+
+    if (!unit) {
+      throw new NotFoundException(`ProductUnit ${unitId} not found.`);
+    }
+    if (
+      unit.status !== ProductUnitStatus.IN_STOCK &&
+      unit.status !== ProductUnitStatus.INSPECTION
+    ) {
+      throw new ConflictException({
+        message: `ProductUnit ${unitId} cannot be returned in status ${unit.status}.`,
+        code: 'SUPPLIER_RETURN_UNIT_NOT_ELIGIBLE',
+        unit_id: unitId,
+        status: unit.status,
+      });
+    }
+
+    await manager.update(ProductUnit, unit.id, {
+      status: ProductUnitStatus.SUPPLIER_RETURNED,
+    });
+    return unit.status;
+  }
+
+  /**
    * Flip a ProductUnit from IN_STOCK to RETURNED as part of voiding a
    * sale that had a TRADE_IN payment. Enlists in the caller's
    * EntityManager (typically SalesService.voidSale) so any downstream
