@@ -361,13 +361,24 @@ export class StockService {
     const offset = (page - 1) * limit;
     const branchId = query.branchId ?? null;
     const status = query.stockStatus ?? null;
+    const brandId = query.brandId ?? null;
+    const categoryId = query.categoryId ?? null;
+    const trackingMethod = query.trackingMethod ?? null;
     const pattern = query.search
       ? `%${query.search.replace(/[\\%_]/g, '\\$&')}%`
       : null;
 
     if (query.branchId) await this.branchesService.findOne(query.branchId);
 
-    const scope = [branchId, query.includeInactive ?? false, pattern, status];
+    const scope = [
+      branchId,
+      query.includeInactive ?? false,
+      pattern,
+      brandId,
+      categoryId,
+      trackingMethod,
+      status,
+    ];
     return this.stockRepository.manager.transaction(
       'REPEATABLE READ',
       async (manager) => {

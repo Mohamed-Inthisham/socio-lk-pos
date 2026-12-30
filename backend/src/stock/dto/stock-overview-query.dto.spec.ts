@@ -2,6 +2,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { StockOverviewQueryDto } from './stock-overview-query.dto';
 import { StockStatus } from '../enums/stock-status.enum';
+import { TrackingMethod } from '../../products/enums/tracking-method.enum';
 
 const parse = (query: Record<string, unknown>) => {
   const dto = plainToInstance(StockOverviewQueryDto, query);
@@ -42,6 +43,29 @@ describe('StockOverviewQueryDto', () => {
 
   it('refuses a branchId that is not a UUID', () => {
     expect(parse({ branchId: 'main' }).errors).toContain('branchId');
+  });
+
+  it('accepts the report catalog and tracking filters', () => {
+    const { errors, dto } = parse({
+      brandId: '11111111-1111-4111-8111-111111111111',
+      categoryId: '22222222-2222-4222-8222-222222222222',
+      trackingMethod: TrackingMethod.SERIAL_NUMBER,
+    });
+
+    expect(errors).toEqual([]);
+    expect(dto.trackingMethod).toBe(TrackingMethod.SERIAL_NUMBER);
+  });
+
+  it('refuses invalid report catalog and tracking filters', () => {
+    const { errors } = parse({
+      brandId: 'brand',
+      categoryId: 'category',
+      trackingMethod: 'UNKNOWN',
+    });
+
+    expect(errors).toEqual(
+      expect.arrayContaining(['brandId', 'categoryId', 'trackingMethod']),
+    );
   });
 
   it('trims the search, and ignores an empty one', () => {

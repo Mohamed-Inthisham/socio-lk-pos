@@ -26,6 +26,7 @@ import Customers from "./pages/Customers";
 import CustomerDetail from "./pages/CustomerDetail";
 import Suppliers from "./pages/Suppliers";
 import InventoryOverview from "./pages/InventoryOverview";
+import StockReports from "./pages/StockReports";
 import InventoryMovementHistory from "./pages/InventoryMovementHistory";
 import ProductUnits from "./pages/ProductUnits";
 import ProductUnitDetail from "./pages/ProductUnitDetail";
@@ -212,6 +213,14 @@ function App() {
           element={
             <RoleProtectedRoute allowedRoles={["admin", "manager"]}>
               <InventoryOverview />
+            </RoleProtectedRoute>
+          }
+        />
+        <Route
+          path="/stock-reports"
+          element={
+            <RoleProtectedRoute allowedRoles={["admin", "manager"]}>
+              <StockReports />
             </RoleProtectedRoute>
           }
         />

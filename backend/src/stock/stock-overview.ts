@@ -109,7 +109,8 @@ const stockStatusSql = (
  * are untracked, null (no row at all) if the product has none: only false
  * is NOT_TRACKED, and a missing row is quantity 0.
  *
- * $1 branch or null, $2 includeInactive, $3 search pattern or null.
+ * $1 branch or null, $2 includeInactive, $3 search pattern or null,
+ * $4 brand, $5 category, $6 tracking method.
  */
 const OVERVIEW_CTE = `WITH stock_scope AS (
   SELECT s.product_id,
@@ -146,10 +147,13 @@ const OVERVIEW_CTE = `WITH stock_scope AS (
           OR p.name ILIKE $3::text
           OR p.sku ILIKE $3::text
           OR p.barcode ILIKE $3::text)
+     AND ($4::uuid IS NULL OR p.brand_id = $4::uuid)
+     AND ($5::uuid IS NULL OR p.category_id = $5::uuid)
+     AND ($6::text IS NULL OR p.tracking_method = $6::text)
 )`;
 
 /**
- * The cards, and the row count behind meta. $4 (status or null) narrows only
+ * The cards, and the row count behind meta. $7 (status or null) narrows only
  * `matching`: the cards count every status.
  */
 export const OVERVIEW_SUMMARY_SQL = `${OVERVIEW_CTE}
@@ -159,18 +163,18 @@ SELECT COUNT(*)::int AS total_products,
        COUNT(*) FILTER (WHERE stock_status = '${StockStatus.OUT_OF_STOCK}')::int AS out_of_stock,
        COUNT(*) FILTER (WHERE stock_status = '${StockStatus.NOT_TRACKED}')::int AS not_tracked,
        COALESCE(SUM(quantity), 0)::int AS total_quantity,
-       COUNT(*) FILTER (WHERE $4::text IS NULL OR stock_status = $4::text)::int AS matching
+       COUNT(*) FILTER (WHERE $7::text IS NULL OR stock_status = $7::text)::int AS matching
   FROM overview`;
 
-/** One page. $4 status or null, $5 limit, $6 offset. */
+/** One page. $7 status or null, $8 limit, $9 offset. */
 export const OVERVIEW_PAGE_SQL = `${OVERVIEW_CTE}
 SELECT id, name, sku, tracking_method, is_active, selling_price,
        brand_id, brand_name, category_id, category_name,
        quantity, min_quantity, in_stock_units, inspection_units, stock_status
   FROM overview
- WHERE $4::text IS NULL OR stock_status = $4::text
+ WHERE $7::text IS NULL OR stock_status = $7::text
  ORDER BY name ASC, id ASC
- LIMIT $5::int OFFSET $6::int`;
+ LIMIT $8::int OFFSET $9::int`;
 
 /**
  * Each branch's own position, for the products on this page: a shortage at

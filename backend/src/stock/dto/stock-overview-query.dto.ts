@@ -11,6 +11,7 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { StockStatus } from '../enums/stock-status.enum';
+import { TrackingMethod } from '../../products/enums/tracking-method.enum';
 
 /**
  * Query params for GET /stock/overview (INV-F4).
@@ -33,6 +34,32 @@ export class StockOverviewQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   branchId?: string;
+
+  @ApiPropertyOptional({
+    example: '11111111-1111-1111-1111-111111111111',
+    description: 'Only products assigned to this brand.',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID()
+  brandId?: string;
+
+  @ApiPropertyOptional({
+    example: '22222222-2222-2222-2222-222222222222',
+    description: 'Only products assigned to this category.',
+    format: 'uuid',
+  })
+  @IsOptional()
+  @IsUUID()
+  categoryId?: string;
+
+  @ApiPropertyOptional({
+    enum: TrackingMethod,
+    description: 'Only products using this stock tracking method.',
+  })
+  @IsOptional()
+  @IsEnum(TrackingMethod)
+  trackingMethod?: TrackingMethod;
 
   @ApiPropertyOptional({
     description: 'Include deactivated products alongside active products',
