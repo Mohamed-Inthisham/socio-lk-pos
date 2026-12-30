@@ -42,6 +42,7 @@ export interface StockMovementKey {
   referenceType: StockMovementReferenceType;
   referenceId: string;
   unitId?: string | null;
+  productId?: string;
 }
 
 /** One ledger row, as StockService has worked it out. */
@@ -77,7 +78,10 @@ export async function insertStockMovement(
   const reversesMovementId =
     movement.reversesMovementId ??
     (movement.reverses
-      ? await findStockMovementId(manager, movement.reverses)
+      ? await findStockMovementId(manager, {
+          ...movement.reverses,
+          productId: row.productId,
+        })
       : null);
   const rows: { id: string }[] = await manager.query(
     `INSERT INTO "stock_movements" (
@@ -128,10 +132,11 @@ export async function findStockMovementId(
       WHERE "movement_type" = $1
         AND "reference_type" = $2
         AND "reference_id" = $3
-        AND ${unitId === null ? '"product_unit_id" IS NULL' : '"product_unit_id" = $4'}`,
+        AND ${unitId === null ? '"product_unit_id" IS NULL' : '"product_unit_id" = $4'}
+        ${key.productId ? `AND "product_id" = $${unitId === null ? 4 : 5}` : ''}`,
     unitId === null
-      ? [key.type, key.referenceType, key.referenceId]
-      : [key.type, key.referenceType, key.referenceId, unitId],
+      ? [key.type, key.referenceType, key.referenceId, ...(key.productId ? [key.productId] : [])]
+      : [key.type, key.referenceType, key.referenceId, unitId, ...(key.productId ? [key.productId] : [])],
   );
   return rows[0]?.id ?? null;
 }

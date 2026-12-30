@@ -1,0 +1,9 @@
+export enum StockReconciliationObservation {
+  EXPECTED = 'EXPECTED',
+  COUNTED = 'COUNTED',
+  MISSING = 'MISSING',
+  UNEXPECTED = 'UNEXPECTED',
+  DUPLICATE = 'DUPLICATE',
+  INVALID = 'INVALID',
+  INELIGIBLE = 'INELIGIBLE',
+}

@@ -43,7 +43,7 @@ import {
 )
 @Check(
   'CHK_stock_movements_reference_type',
-  `"reference_type" IN ('STOCK', 'STOCK_ADJUSTMENT', 'STOCK_PURCHASE_ITEM', 'PHONE_PURCHASE', 'PAYMENT', 'SALE_LINE', 'SALE_RETURN_LINE', 'SUPPLIER_RETURN')`,
+  `"reference_type" IN ('STOCK', 'STOCK_ADJUSTMENT', 'STOCK_PURCHASE_ITEM', 'PHONE_PURCHASE', 'PAYMENT', 'SALE_LINE', 'SALE_RETURN_LINE', 'SUPPLIER_RETURN', 'STOCK_RECONCILIATION')`,
 )
 @Check(
   'CHK_stock_movements_chain',
@@ -91,7 +91,7 @@ import {
 // unit for unit movements (two partial indexes, so no key column is NULL).
 @Index(
   'uq_stock_movements_event_quantity',
-  ['movement_type', 'reference_type', 'reference_id'],
+  ['movement_type', 'reference_type', 'reference_id', 'product_id'],
   { unique: true, where: `"product_unit_id" IS NULL` },
 )
 @Index(

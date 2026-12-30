@@ -49,6 +49,7 @@ export enum StockMovementReferenceType {
   SALE_LINE = 'SALE_LINE',
   SALE_RETURN_LINE = 'SALE_RETURN_LINE',
   SUPPLIER_RETURN = 'SUPPLIER_RETURN',
+  STOCK_RECONCILIATION = 'STOCK_RECONCILIATION',
 }
 
 /** Movements that need an approver (approved_by_id), and only these. */
