@@ -149,6 +149,12 @@ const NAV_ITEMS = [
         roles: ["admin", "manager"],
       },
       {
+        to: "/stock-reports",
+        label: "Stock reports",
+        icon: ReceiptText,
+        roles: ["admin", "manager"],
+      },
+      {
         to: "/inventory/units",
         label: "Product units",
         icon: Smartphone,

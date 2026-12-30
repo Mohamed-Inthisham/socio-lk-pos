@@ -11,6 +11,8 @@ import StockStatusBadge from "../../components/inventory/StockStatusBadge";
 import { STOCK_STATUS_LABELS, STOCK_STATUS_OPTIONS } from "../../constants/stockStatus";
 import usePermissions from "../../hooks/usePermissions";
 import { listBranches } from "../../services/branchesService";
+import { listBrands } from "../../services/brandsService";
+import { listCategories } from "../../services/categoriesService";
 import { getStockOverview } from "../../services/stockService";
 import { selectActiveBranches } from "../../store/slices/branchesSlice";
 import { formatLKR } from "../../utils/money";
@@ -62,6 +64,12 @@ const SUMMARY_CARDS = [
   { key: "not_tracked", label: "Not tracked" },
   { key: "total_quantity", label: "Total quantity" },
 ];
+const REPORTS = [
+  { key: "current", label: "Current stock", status: "" },
+  { key: "low", label: "Low stock", status: "LOW_STOCK" },
+  { key: "out", label: "Out of stock", status: "OUT_OF_STOCK" },
+];
+const REPORT_LABELS = Object.fromEntries(REPORTS.map((report) => [report.key, report.label]));
 
 const Dash = () => <span className="text-slate-400">—</span>;
 
@@ -139,13 +147,14 @@ const BranchStock = ({ branch }) => (
   </li>
 );
 
-export default function InventoryOverview() {
+export default function InventoryOverview({ reportMode = false }) {
   const { isAdmin } = usePermissions();
   const activeBranches = useSelector(selectActiveBranches);
   const [searchParams, setSearchParams] = useSearchParams();
 
   // The app's list holds active branches only, so admins load their own.
   const [branchList, setBranchList] = useState({ status: "loading", branches: [] });
+  const [filterOptions, setFilterOptions] = useState({ status: reportMode ? "loading" : "ready", brands: [], categories: [] });
   useEffect(() => {
     if (!isAdmin) return undefined;
     let cancelled = false;
@@ -155,9 +164,27 @@ export default function InventoryOverview() {
     return () => { cancelled = true; };
   }, [isAdmin]);
 
+  useEffect(() => {
+    if (!reportMode) return undefined;
+    let cancelled = false;
+    Promise.all([listBrands({ includeInactive: true }), listCategories({ includeInactive: true })])
+      .then(([brands, categories]) => {
+        if (!cancelled) setFilterOptions({ status: "ready", brands, categories });
+      })
+      .catch(() => {
+        if (!cancelled) setFilterOptions({ status: "failed", brands: [], categories: [] });
+      });
+    return () => { cancelled = true; };
+  }, [reportMode]);
+
   const searchParam = (searchParams.get("search") ?? "").trim();
   const statusParam = searchParams.get("stockStatus") ?? "";
-  const stockStatus = Object.hasOwn(STOCK_STATUS_LABELS, statusParam) ? statusParam : "";
+  const reportParam = searchParams.get("report") ?? "current";
+  const report = REPORT_LABELS[reportParam] ? reportParam : "current";
+  const reportStatus = REPORTS.find((item) => item.key === report)?.status ?? "";
+  const stockStatus = reportMode
+    ? reportStatus
+    : Object.hasOwn(STOCK_STATUS_LABELS, statusParam) ? statusParam : "";
   const branchParam = searchParams.get("branchId") ?? "";
   const adminBranch = isAdmin ? branchParam : "";
   // A branch in the URL is checked before it's asked for. If the list failed
@@ -170,6 +197,9 @@ export default function InventoryOverview() {
   const pageParam = Number(searchParams.get("page"));
   const page = Number.isInteger(pageParam) && pageParam >= 1 ? pageParam : 1;
   const query = searchParam.length >= MIN_QUERY && searchParam.length <= MAX_QUERY ? searchParam : "";
+  const brandId = reportMode ? (searchParams.get("brandId") ?? "") : "";
+  const categoryId = reportMode ? (searchParams.get("categoryId") ?? "") : "";
+  const trackingMethod = reportMode ? (searchParams.get("trackingMethod") ?? "") : "";
 
   const [searchText, setSearchText] = useState(searchParam);
   const debounceTimer = useRef(null);
@@ -212,7 +242,7 @@ export default function InventoryOverview() {
     const requestId = ++requestIdRef.current;
     setResult((current) => ({ ...current, status: "loading", error: "" }));
     if (branchPending) return;
-    getStockOverview({ page, limit: PAGE_SIZE, includeInactive, branchId, search: query, stockStatus })
+    getStockOverview({ page, limit: PAGE_SIZE, includeInactive, branchId, search: query, stockStatus, brandId, categoryId, trackingMethod })
       .then(({ data, summary, meta }) => {
         if (requestId !== requestIdRef.current) return;
         const pages = Math.max(1, meta.totalPages);
@@ -223,7 +253,7 @@ export default function InventoryOverview() {
         if (requestId !== requestIdRef.current) return;
         setResult({ status: "error", rows: [], total: null, summary: null, pages: 1, error: "Couldn’t load the inventory overview. Try again." });
       });
-  }, [page, includeInactive, branchId, branchPending, query, stockStatus, goToPage]);
+  }, [page, includeInactive, branchId, branchPending, query, stockStatus, brandId, categoryId, trackingMethod, goToPage]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -256,7 +286,7 @@ export default function InventoryOverview() {
     clearTimeout(debounceTimer.current);
     setSearchText("");
     committedSearch.current = "";
-    updateParams({ search: "", stockStatus: "", branchId: "", includeInactive: "", page: "" });
+    updateParams({ search: "", stockStatus: "", report: reportMode ? "current" : "", branchId: "", brandId: "", categoryId: "", trackingMethod: "", includeInactive: "", page: "" });
   };
 
   const columns = useMemo(() => [
@@ -274,7 +304,7 @@ export default function InventoryOverview() {
   ], [isAdmin]);
 
   const pendingShort = searchText.trim().length > 0 && searchText.trim().length < MIN_QUERY;
-  const filtered = !!(query || stockStatus || branchId || includeInactive);
+  const filtered = !!(query || (!reportMode && stockStatus) || (reportMode && report !== "current") || branchId || brandId || categoryId || trackingMethod || includeInactive);
   const branchOptions = [
     { value: "", label: "All branches" },
     ...(branchList.status === "ready" ? branchList.branches : activeBranches).map((branch) => ({
@@ -287,15 +317,29 @@ export default function InventoryOverview() {
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Inventory Overview</h1>
+          <h1 className="text-2xl font-semibold">{reportMode ? "Stock Reports" : "Inventory Overview"}</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Stock for every product. Quantities come from stock records; identified units are the items recorded with an IMEI or serial number.
+            {reportMode ? "Review current, low and out-of-stock products using the same inventory rules as the stock overview." : "Stock for every product. Quantities come from stock records; identified units are the items recorded with an IMEI or serial number."}
           </p>
         </div>
         <Link to="/inventory/movements" className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
           Stock movement history
         </Link>
       </header>
+
+      {reportMode && (
+        <nav aria-label="Stock reports" className={`${panel} flex flex-wrap gap-2 p-2`}>
+          {REPORTS.map((item) => (
+            <Link
+              key={item.key}
+              to={`/stock-reports?report=${item.key}`}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold ${report === item.key ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      )}
 
       <SummaryCards summary={result.summary} busy={result.status === "loading"} />
 
@@ -323,10 +367,17 @@ export default function InventoryOverview() {
               </div>
             </form>
             <div className={`grid gap-3 ${isAdmin ? "sm:grid-cols-2 lg:w-96" : "lg:w-48"}`}>
-              <Select name="stockStatus" value={stockStatus} onChange={(event) => changeFilter("stockStatus", event.target.value)} options={STOCK_STATUS_OPTIONS} placeholder="All statuses" />
+              {!reportMode && <Select name="stockStatus" value={stockStatus} onChange={(event) => changeFilter("stockStatus", event.target.value)} options={STOCK_STATUS_OPTIONS} placeholder="All statuses" />}
               {isAdmin && <Select name="branch" value={branchId} onChange={(event) => changeFilter("branchId", event.target.value)} options={branchOptions} placeholder="All branches" />}
             </div>
           </div>
+          {reportMode && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Select name="brand" value={brandId} onChange={(event) => changeFilter("brandId", event.target.value)} options={[{ value: "", label: "All brands" }, ...filterOptions.brands.map((brand) => ({ value: brand.id, label: brand.name }))]} />
+              <Select name="category" value={categoryId} onChange={(event) => changeFilter("categoryId", event.target.value)} options={[{ value: "", label: "All categories" }, ...filterOptions.categories.map((category) => ({ value: category.id, label: category.name }))]} />
+              <Select name="trackingMethod" value={trackingMethod} onChange={(event) => changeFilter("trackingMethod", event.target.value)} options={[{ value: "", label: "All tracking methods" }, { value: "QUANTITY", label: "Quantity" }, { value: "IMEI", label: "IMEI" }, { value: "SERIAL_NUMBER", label: "Serial number" }]} />
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
             <input
               type="checkbox"

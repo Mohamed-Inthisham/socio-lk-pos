@@ -205,6 +205,25 @@ describe('StockController: branch-scoped reads', () => {
       });
     });
 
+    it('passes report filters to the existing overview service', async () => {
+      const { service, controller } = setup();
+      await controller.overview(
+        {
+          brandId: '11111111-1111-4111-8111-111111111111',
+          categoryId: '22222222-2222-4222-8222-222222222222',
+          trackingMethod: 'SERIAL_NUMBER',
+        },
+        admin,
+      );
+
+      expect(service.getOverview).toHaveBeenCalledWith({
+        brandId: '11111111-1111-4111-8111-111111111111',
+        categoryId: '22222222-2222-4222-8222-222222222222',
+        trackingMethod: 'SERIAL_NUMBER',
+        branchId: undefined,
+      });
+    });
+
     it('refuses a manager another branch with 403 WRONG_BRANCH, without querying', async () => {
       const { service, controller } = setup();
 

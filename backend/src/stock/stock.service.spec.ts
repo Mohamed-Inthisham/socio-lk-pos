@@ -414,10 +414,21 @@ describe('StockService', () => {
 
       await service.getOverview({});
 
-      expect(paramsOf(OVERVIEW_SUMMARY_SQL)).toEqual([null, false, null, null]);
+      expect(paramsOf(OVERVIEW_SUMMARY_SQL)).toEqual([
+        null,
+        false,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
       expect(paramsOf(OVERVIEW_PAGE_SQL)).toEqual([
         null,
         false,
+        null,
+        null,
+        null,
         null,
         null,
         50,
@@ -438,10 +449,38 @@ describe('StockService', () => {
         limit: 25,
       });
 
-      const scope = ['b1', true, '%iphone%', StockStatus.LOW_STOCK];
+      const scope = [
+        'b1',
+        true,
+        '%iphone%',
+        null,
+        null,
+        null,
+        StockStatus.LOW_STOCK,
+      ];
       expect(paramsOf(OVERVIEW_SUMMARY_SQL)).toEqual(scope);
       expect(paramsOf(OVERVIEW_PAGE_SQL)).toEqual([...scope, 25, 50]);
       expect(paramsOf(OVERVIEW_BRANCHES_SQL)).toEqual([['p1'], 'b1']);
+    });
+
+    it('passes brand, category and tracking filters through the same query scope', async () => {
+      answer();
+
+      await service.getOverview({
+        brandId: 'brand-1',
+        categoryId: 'category-1',
+        trackingMethod: TrackingMethod.SERIAL_NUMBER,
+      });
+
+      expect(paramsOf(OVERVIEW_SUMMARY_SQL)).toEqual([
+        null,
+        false,
+        null,
+        'brand-1',
+        'category-1',
+        'SERIAL_NUMBER',
+        null,
+      ]);
     });
 
     it('makes % and _ in the search match themselves', async () => {
@@ -601,6 +640,9 @@ describe('StockService', () => {
         false,
         null,
         null,
+        null,
+        null,
+        null,
         1,
         1,
       ]);
@@ -655,7 +697,7 @@ describe('StockService', () => {
 
       it('orders by name, then id, before the limit', () => {
         expect(OVERVIEW_PAGE_SQL).toMatch(
-          /ORDER BY name ASC, id ASC\s+LIMIT \$5::int OFFSET \$6::int/,
+          /ORDER BY name ASC, id ASC\s+LIMIT \$8::int OFFSET \$9::int/,
         );
       });
     });

@@ -97,6 +97,12 @@ const renderAs = (user = adminUser, route = "/inventory") =>
     preloadedState: { auth: authState(user), branches: branchesState([mainShop, cityShop]) },
   });
 
+const renderReports = (route = "/stock-reports?report=current") =>
+  renderWithProviders(<><UrlProbe /><InventoryOverview reportMode /></>, {
+    route,
+    preloadedState: { auth: authState(adminUser), branches: branchesState([mainShop, cityShop]) },
+  });
+
 const url = () => screen.getByTestId("url").textContent;
 const lastParams = () => overviewGet.mock.lastCall[1].params;
 const card = (label) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
@@ -120,7 +126,10 @@ describe("InventoryOverview", () => {
     overviewGet.mockReset();
     branchList = [mainShop, cityShop, closedShop];
     api.get.mockImplementation((url, config) =>
-      url === "/branches" ? Promise.resolve({ data: branchList }) : overviewGet(url, config),
+      url === "/branches" ? Promise.resolve({ data: branchList })
+        : url === "/brands" ? Promise.resolve({ data: [{ id: "b1", name: "Samsung" }] })
+          : url === "/categories" ? Promise.resolve({ data: [{ id: "c1", name: "Phones" }] })
+            : overviewGet(url, config),
     );
   });
 
@@ -885,6 +894,31 @@ describe("InventoryOverview", () => {
       renderAs(adminUser, "/inventory?stockStatus=LOW_STOCK&page=4");
 
       await waitFor(() => expect(url()).toBe("?stockStatus=LOW_STOCK"));
+    });
+  });
+
+  describe("Stock Reports", () => {
+    it("switches report tabs and fixes the requested stock status", async () => {
+      answer([product({ stock_status: "LOW_STOCK" })]);
+      renderReports();
+
+      await waitFor(() => expect(lastParams().stockStatus).toBeUndefined());
+      await userEvent.click(screen.getByRole("link", { name: "Low stock" }));
+
+      await waitFor(() => expect(url()).toBe("?report=low"));
+      await waitFor(() => expect(lastParams().stockStatus).toBe("LOW_STOCK"));
+      expect(screen.getByRole("heading", { name: "Stock Reports" })).toBeInTheDocument();
+    });
+
+    it("passes catalog and tracking filters to the overview API", async () => {
+      answer([product()]);
+      renderReports("/stock-reports?report=current&brandId=b1&categoryId=c1&trackingMethod=IMEI");
+
+      await waitFor(() => expect(lastParams()).toMatchObject({
+        brandId: "b1",
+        categoryId: "c1",
+        trackingMethod: "IMEI",
+      }));
     });
   });
 });
