@@ -154,6 +154,12 @@ const NAV_ITEMS = [
         icon: Smartphone,
         roles: ["admin", "manager"],
       },
+      {
+        to: "/inventory/reconciliation",
+        label: "Stock reconciliation",
+        icon: RotateCcw,
+        roles: ["admin", "manager"],
+      },
     ],
   },
   {

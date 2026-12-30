@@ -18,7 +18,9 @@ export function buildTypeOrmConfig(
       config.get('NODE_ENV') === 'development' ? ['error', 'warn'] : ['error'],
 
     entities: [__dirname + '/../**/*.entity{.ts,.js}'],
-    migrations: [__dirname + '/../database/migrations/*{.ts,.js}'],
+    migrations: [
+      __dirname + '/../database/migrations/!(*.spec|*.test).{ts,js}',
+    ],
 
     // Connection pool
     extra: {

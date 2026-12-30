@@ -31,6 +31,7 @@ import { CashDaysModule } from './cash-days/cash-days.module';
 import { StockPurchasesModule } from './stock-purchases/stock-purchases.module';
 import { BarcodeLabelsModule } from './barcode-labels/barcode-labels.module';
 import { SupplierReturnsModule } from './supplier-returns/supplier-returns.module';
+import { StockReconciliationModule } from './stock-reconciliation/stock-reconciliation.module';
 
 @Module({
   imports: [
@@ -73,6 +74,7 @@ import { SupplierReturnsModule } from './supplier-returns/supplier-returns.modul
     StockPurchasesModule,
     BarcodeLabelsModule,
     SupplierReturnsModule,
+    StockReconciliationModule,
   ],
   controllers: [AppController],
   providers: [

@@ -36,6 +36,9 @@ import StockPurchaseDetail from "./pages/StockPurchaseDetail";
 import SupplierReturns from "./pages/SupplierReturns";
 import SupplierReturnCreate from "./pages/SupplierReturnCreate";
 import SupplierReturnDetail from "./pages/SupplierReturnDetail";
+import StockReconciliations from "./pages/StockReconciliations";
+import StockReconciliationCreate from "./pages/StockReconciliationCreate";
+import StockReconciliationDetail from "./pages/StockReconciliationDetail";
 import { restoreSession } from "./store/slices/authSlice";
 import { fetchBranches } from "./store/slices/branchesSlice";
 
@@ -236,6 +239,9 @@ function App() {
             </RoleProtectedRoute>
           }
         />
+        <Route path="/inventory/reconciliation" element={<RoleProtectedRoute allowedRoles={["admin", "manager"]}><StockReconciliations /></RoleProtectedRoute>} />
+        <Route path="/inventory/reconciliation/new" element={<RoleProtectedRoute allowedRoles={["admin", "manager"]}><StockReconciliationCreate /></RoleProtectedRoute>} />
+        <Route path="/inventory/reconciliation/:id" element={<RoleProtectedRoute allowedRoles={["admin", "manager"]}><StockReconciliationDetail /></RoleProtectedRoute>} />
         <Route element={<SalesArea />}>
           <Route
             path="/sales"
