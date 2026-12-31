@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useSelector } from "react-redux";
 import { Link, useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
+import { Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import Button from "../../components/common/Button";
 import Dialog from "../../components/common/Dialog";
 import InputField from "../../components/common/InputField";
@@ -13,7 +14,7 @@ import usePermissions from "../../hooks/usePermissions";
 import { listBranches } from "../../services/branchesService";
 import { listBrands } from "../../services/brandsService";
 import { listCategories } from "../../services/categoriesService";
-import { getStockOverview } from "../../services/stockService";
+import { getStockMovements, getStockOverview, getStockOverviewBreakdown } from "../../services/stockService";
 import { selectActiveBranches } from "../../store/slices/branchesSlice";
 import { formatLKR } from "../../utils/money";
 
@@ -64,6 +65,12 @@ const SUMMARY_CARDS = [
   { key: "not_tracked", label: "Not tracked" },
   { key: "total_quantity", label: "Total quantity" },
 ];
+const DASHBOARD_SUMMARY_CARDS = [
+  { key: "total_quantity", label: "Total stock quantity" },
+  { key: "in_stock", label: "In-stock products" },
+  { key: "low_stock", label: "Low-stock products", tone: "text-amber-800 dark:text-amber-200" },
+  { key: "out_of_stock", label: "Out-of-stock products", tone: "text-red-800 dark:text-red-200" },
+];
 const REPORTS = [
   { key: "current", label: "Current stock", status: "" },
   { key: "low", label: "Low stock", status: "LOW_STOCK" },
@@ -73,15 +80,148 @@ const REPORT_LABELS = Object.fromEntries(REPORTS.map((report) => [report.key, re
 
 const Dash = () => <span className="text-slate-400">—</span>;
 
-const SummaryCards = ({ summary, busy }) => (
-  <dl aria-busy={busy} className={`grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6 ${busy ? "opacity-60" : ""}`}>
-    {SUMMARY_CARDS.map(({ key, label, tone = "text-slate-900 dark:text-slate-100" }) => (
+const SummaryCards = ({ summary, busy, cards = SUMMARY_CARDS }) => (
+  <dl aria-busy={busy} className={`grid grid-cols-2 gap-3 sm:grid-cols-2 ${cards.length === 4 ? "xl:grid-cols-4" : "xl:grid-cols-6"} ${busy ? "opacity-60" : ""}`}>
+    {cards.map(({ key, label, tone = "text-slate-900 dark:text-slate-100" }) => (
       <div key={key} className={`${panel} p-4`}>
         <dt className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</dt>
         <dd className={`mt-1 text-2xl font-semibold tabular-nums ${tone}`}>{summary?.[key] ?? "—"}</dd>
       </div>
     ))}
   </dl>
+);
+
+const CHART_COLORS = ["#0891b2", "#d97706", "#dc2626"];
+const DISTRIBUTION = [
+  { key: "in_stock", name: "In stock", color: CHART_COLORS[0] },
+  { key: "low_stock", name: "Low stock", color: CHART_COLORS[1] },
+  { key: "out_of_stock", name: "Out of stock", color: CHART_COLORS[2] },
+];
+
+const StockDistribution = ({ summary, busy }) => {
+  const data = DISTRIBUTION.map((item) => ({ ...item, value: Number(summary?.[item.key] ?? 0) }));
+  const total = data.reduce((sum, item) => sum + item.value, 0);
+  return (
+    <section className={`${panel} p-4`} aria-label="Stock distribution">
+      <div className="mb-3">
+        <h2 className="font-semibold text-slate-900 dark:text-slate-100">Stock distribution</h2>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Product counts from the current inventory scope.</p>
+      </div>
+      {busy ? (
+        <div className="flex h-64 items-center justify-center text-sm text-slate-500">Loading stock distribution…</div>
+      ) : total === 0 ? (
+        <div className="flex h-64 items-center justify-center text-sm text-slate-500">No stock distribution data is available.</div>
+      ) : (
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%" minWidth={1}>
+            <PieChart>
+              <Pie data={data} dataKey="value" nameKey="name" innerRadius="52%" outerRadius="78%" paddingAngle={2} label={({ name, value }) => `${name}: ${value}`}>
+                {data.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
+              </Pie>
+              <Tooltip formatter={(value, name) => [value, name]} />
+              <Legend verticalAlign="bottom" height={28} />
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </section>
+  );
+};
+
+const BREAKDOWN_LIMIT = 8;
+const BREAKDOWN_FIELDS = ["product_count", "total_quantity", "in_stock", "low_stock", "out_of_stock", "not_tracked"];
+
+const breakdownRows = (rows) => {
+  const safeRows = Array.isArray(rows) ? rows.filter((row) => row && row.id && row.name) : [];
+  if (safeRows.length <= BREAKDOWN_LIMIT) return safeRows;
+  const top = [...safeRows].sort((a, b) => Number(b.product_count) - Number(a.product_count) || a.name.localeCompare(b.name)).slice(0, BREAKDOWN_LIMIT);
+  const other = { id: "other", name: "Other" };
+  for (const field of BREAKDOWN_FIELDS) other[field] = safeRows.reduce((total, row) => total + Number(row[field] ?? 0), 0) - top.reduce((total, row) => total + Number(row[field] ?? 0), 0);
+  return [...top, other];
+};
+
+const StockBreakdown = ({ title, rows, status, error, onRetry }) => {
+  const visibleRows = breakdownRows(rows);
+  return (
+    <section className={`${panel} overflow-hidden`} aria-label={`${title} stock breakdown`}>
+      <div className="border-b border-slate-200 p-4 dark:border-slate-800">
+        <h2 className="font-semibold text-slate-900 dark:text-slate-100">{title} stock breakdown</h2>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Current stock grouped by {title.toLowerCase()}.</p>
+      </div>
+      {status === "loading" ? (
+        <div className="p-5 text-sm text-slate-500">Loading {title.toLowerCase()} breakdownâ€¦</div>
+      ) : status === "error" ? (
+        <div className="space-y-2 p-5 text-sm text-red-600 dark:text-red-400"><p>{error}</p><Button size="sm" variant="secondary" label="Try again" onClick={onRetry} /></div>
+      ) : visibleRows.length === 0 ? (
+        <div className="p-5 text-sm text-slate-500">No {title.toLowerCase()} stock data is available.</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              <tr><th className="px-4 py-3 font-medium">{title}</th><th className="px-4 py-3 text-right font-medium">Products</th><th className="px-4 py-3 text-right font-medium">Quantity</th><th className="px-4 py-3 text-right font-medium">Low</th><th className="px-4 py-3 text-right font-medium">Out</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {visibleRows.map((row) => <tr key={row.id}><td className="max-w-52 px-4 py-3 font-medium text-slate-900 dark:text-slate-100"><span className="block truncate" title={row.name}>{row.name}</span></td><td className="px-4 py-3 text-right tabular-nums">{row.product_count}</td><td className="px-4 py-3 text-right tabular-nums">{row.total_quantity}</td><td className="px-4 py-3 text-right tabular-nums text-amber-700 dark:text-amber-300">{row.low_stock}</td><td className="px-4 py-3 text-right tabular-nums text-red-700 dark:text-red-300">{row.out_of_stock}</td></tr>)}
+            </tbody>
+          </table>
+          {rows.length > BREAKDOWN_LIMIT && <p className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">Showing the {BREAKDOWN_LIMIT} largest groups and an accurate Other total.</p>}
+        </div>
+      )}
+    </section>
+  );
+};
+
+const ALERT_STATUS_LABEL = { LOW_STOCK: "Low stock" };
+const LowStockAlerts = ({ result, onRetry }) => (
+  <section className={`${panel} overflow-hidden`} aria-label="Low-stock alerts">
+    <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+      <div>
+        <h2 className="font-semibold text-slate-900 dark:text-slate-100">Low-stock alerts</h2>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Products that require attention.</p>
+      </div>
+      <Link to="/stock-reports?report=low" className="text-sm font-semibold text-cyan-700 hover:underline dark:text-cyan-300">View report</Link>
+    </div>
+    {result.status === "loading" ? (
+      <div className="p-5 text-sm text-slate-500">Loading low-stock alerts…</div>
+    ) : result.status === "error" ? (
+      <div className="space-y-2 p-5 text-sm text-red-600 dark:text-red-400"><p>{result.error}</p><Button size="sm" variant="secondary" label="Try again" onClick={onRetry} /></div>
+    ) : result.rows.length === 0 ? (
+      <div className="p-5 text-sm text-slate-500">No products require attention.</div>
+    ) : (
+      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+        {result.rows.map((row) => <li key={row.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 break-words"><Link to={`/products/${row.id}`} className="font-medium text-slate-900 hover:text-cyan-700 hover:underline dark:text-slate-100 dark:hover:text-cyan-300">{row.name}</Link><div className="font-mono text-xs text-slate-500 dark:text-slate-400">{row.sku}</div></div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm tabular-nums sm:justify-end"><span>Current <strong>{row.quantity ?? "—"}</strong></span><span>Min <strong>{row.min_quantity}</strong></span><StockStatusBadge status={row.stock_status} label={ALERT_STATUS_LABEL[row.stock_status]} /></div>
+        </li>)}
+      </ul>
+    )}
+  </section>
+);
+
+const ACTIVITY_LABELS = {
+  OPENING_BALANCE: "Opening balance",
+  PURCHASE: "Purchase",
+  TRADE_IN: "Trade-in",
+  SALE: "Sale",
+  REVERSAL: "Sale reversal",
+  CUSTOMER_RETURN: "Customer return",
+  INSPECTION_PASSED: "Inspection passed",
+  ADJUSTMENT_IN: "Adjustment in",
+  ADJUSTMENT_OUT: "Adjustment out",
+  WRITE_OFF: "Write-off",
+  SUPPLIER_RETURN: "Supplier return",
+};
+const activityTime = (value) => new Intl.DateTimeFormat("en-LK", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Colombo" }).format(new Date(value));
+const signedQuantity = (value) => Number(value) > 0 ? `+${value}` : String(value);
+const safeActivityRows = (value) => (Array.isArray(value) ? value : []).filter((row) => row && row.id && row.movement_type && row.created_at);
+const RecentActivity = ({ result, onRetry }) => (
+  <section className={`${panel} overflow-hidden`} aria-label="Recent inventory activity">
+    <div className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+      <div><h2 className="font-semibold text-slate-900 dark:text-slate-100">Recent inventory activity</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">The latest changes recorded in the stock ledger.</p></div>
+      <Link to="/inventory/movements" className="text-sm font-semibold text-cyan-700 hover:underline dark:text-cyan-300">View history</Link>
+    </div>
+    {result.status === "loading" ? <div className="p-5 text-sm text-slate-500">Loading recent activity…</div> : result.status === "error" ? <div className="space-y-2 p-5 text-sm text-red-600 dark:text-red-400"><p>{result.error}</p><Button size="sm" variant="secondary" label="Try again" onClick={onRetry} /></div> : result.rows.length === 0 ? <div className="p-5 text-sm text-slate-500">No recent inventory activity.</div> : <ul className="divide-y divide-slate-200 dark:divide-slate-800">{result.rows.map((row) => <li key={row.id} className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center"><div className="min-w-0"><div className="font-medium text-slate-900 dark:text-slate-100">{row.product_name}</div><div className="text-xs text-slate-500 dark:text-slate-400">{row.branch_name} · {activityTime(row.created_at)}</div></div><span className="text-sm font-medium text-slate-600 dark:text-slate-300">{ACTIVITY_LABELS[row.movement_type] ?? row.movement_type}</span><span className={`text-right text-sm font-semibold tabular-nums ${row.quantity_delta > 0 ? "text-emerald-700 dark:text-emerald-300" : row.quantity_delta < 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-600 dark:text-slate-300"}`}>{signedQuantity(row.quantity_delta)}</span></li>)}</ul>}
+  </section>
 );
 
 const Product = ({ row }) => (
@@ -234,7 +374,16 @@ export default function InventoryOverview({ reportMode = false }) {
   const goToPage = useCallback((next) => updateParams({ page: next > 1 ? String(next) : "" }), [updateParams]);
 
   const [result, setResult] = useState({ status: "loading", rows: [], total: null, summary: null, pages: 1, error: "" });
+  const [dashboard, setDashboard] = useState({
+    alerts: { status: "loading", rows: [], error: "" },
+    activity: { status: "loading", rows: [], error: "" },
+    breakdown: {
+      category: { status: "loading", rows: [], error: "" },
+      brand: { status: "loading", rows: [], error: "" },
+    },
+  });
   const [branchesOf, setBranchesOf] = useState(null);
+  const dashboardRequestRef = useRef(0);
   // The latest request, so a slow older answer can't overwrite a newer one.
   const requestIdRef = useRef(0);
 
@@ -259,6 +408,74 @@ export default function InventoryOverview({ reportMode = false }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
+
+  const loadDashboard = useCallback(() => {
+    const requestId = ++dashboardRequestRef.current;
+    if (reportMode) return;
+    setDashboard({
+      alerts: { status: "loading", rows: [], error: "" },
+      activity: { status: "loading", rows: [], error: "" },
+      breakdown: {
+        category: { status: "loading", rows: [], error: "" },
+        brand: { status: "loading", rows: [], error: "" },
+      },
+    });
+    if (branchPending) return;
+    const alertQuery = getStockOverview({ page: 1, limit: 6, includeInactive, branchId, search: query, stockStatus: "LOW_STOCK" });
+    const activityQuery = getStockMovements({ page: 1, limit: 6, ...(isAdmin && branchId && { branchId }) });
+    const breakdownQuery = getStockOverviewBreakdown({ includeInactive, branchId, search: query, brandId, categoryId, trackingMethod, stockStatus });
+    alertQuery.then(
+      (response) => {
+        if (requestId !== dashboardRequestRef.current) return;
+        setDashboard((current) => ({ ...current, alerts: { status: "ready", rows: response?.data ?? [], error: "" } }));
+      },
+      (error) => {
+        if (requestId !== dashboardRequestRef.current) return;
+        setDashboard((current) => ({ ...current, alerts: { status: "error", rows: [], error: error.response?.data?.message || "Couldn’t load low-stock alerts." } }));
+      },
+    );
+    activityQuery.then(
+      (response) => {
+        if (requestId !== dashboardRequestRef.current) return;
+        setDashboard((current) => ({ ...current, activity: { status: "ready", rows: safeActivityRows(response?.data), error: "" } }));
+      },
+      (error) => {
+        if (requestId !== dashboardRequestRef.current) return;
+        setDashboard((current) => ({ ...current, activity: { status: "error", rows: [], error: error.response?.data?.message || "Couldn’t load recent activity." } }));
+      },
+    );
+    breakdownQuery.then(
+      (response) => {
+        if (requestId !== dashboardRequestRef.current) return;
+        setDashboard((current) => ({
+          ...current,
+          breakdown: {
+            category: { status: "ready", rows: Array.isArray(response?.category) ? response.category : [], error: "" },
+            brand: { status: "ready", rows: Array.isArray(response?.brand) ? response.brand : [], error: "" },
+          },
+        }));
+      },
+      (error) => {
+        if (requestId !== dashboardRequestRef.current) return;
+        const message = error.response?.data?.message || "Couldn’t load stock breakdowns.";
+        setDashboard((current) => ({
+          ...current,
+          breakdown: {
+            category: { status: "error", rows: [], error: message },
+            brand: { status: "error", rows: [], error: message },
+          },
+        }));
+      },
+    );
+  }, [brandId, branchId, branchPending, categoryId, includeInactive, isAdmin, query, reportMode, stockStatus, trackingMethod]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadDashboard();
+    return () => {
+      dashboardRequestRef.current += 1;
+    };
+  }, [loadDashboard]);
 
   // As a filter change would: the page was a page of that branch.
   useEffect(() => {
@@ -341,7 +558,20 @@ export default function InventoryOverview({ reportMode = false }) {
         </nav>
       )}
 
-      <SummaryCards summary={result.summary} busy={result.status === "loading"} />
+      {reportMode ? <SummaryCards summary={result.summary} busy={result.status === "loading"} /> : (
+        <>
+          <SummaryCards summary={result.summary} busy={result.status === "loading"} cards={DASHBOARD_SUMMARY_CARDS} />
+          <StockDistribution summary={result.summary} busy={result.status === "loading"} />
+          <div className="grid gap-5 xl:grid-cols-2">
+            <StockBreakdown title="Category" rows={dashboard.breakdown.category.rows} status={dashboard.breakdown.category.status} error={dashboard.breakdown.category.error} onRetry={loadDashboard} />
+            <StockBreakdown title="Brand" rows={dashboard.breakdown.brand.rows} status={dashboard.breakdown.brand.status} error={dashboard.breakdown.brand.error} onRetry={loadDashboard} />
+          </div>
+          <div className="grid gap-5 xl:grid-cols-2">
+            <LowStockAlerts result={dashboard.alerts} onRetry={loadDashboard} />
+            <RecentActivity result={dashboard.activity} onRetry={loadDashboard} />
+          </div>
+        </>
+      )}
 
       <section className={`${panel} overflow-hidden`} aria-label="Inventory overview">
         <div className="space-y-3 border-b border-slate-200 p-4 dark:border-slate-800">

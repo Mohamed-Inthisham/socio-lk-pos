@@ -21,9 +21,12 @@ import {
 } from './dto/stock-movement-history.dto';
 import {
   OVERVIEW_BRANCHES_SQL,
+  OVERVIEW_BREAKDOWN_SQL,
   OVERVIEW_PAGE_SQL,
   OVERVIEW_SUMMARY_SQL,
   StockOverviewBranchRecord,
+  StockOverviewBreakdownRecord,
+  StockOverviewBreakdownResponse,
   StockOverviewProductRecord,
   StockOverviewResponse,
   StockOverviewSummaryRecord,
@@ -400,6 +403,54 @@ export class StockService {
             ])
           : [];
         return toStockOverview(summary, products, branches, page, limit);
+      },
+    );
+  }
+
+  /**
+   * Returns current category and brand totals using the same product-level
+   * stock scope and classification as getOverview. The table's stockStatus
+   * filter is intentionally ignored so every group retains all status counts.
+   */
+  async getOverviewBreakdown(
+    query: StockOverviewQueryDto,
+  ): Promise<StockOverviewBreakdownResponse> {
+    const branchId = query.branchId ?? null;
+    const pattern = query.search
+      ? `%${query.search.replace(/[\\%_]/g, '\\$&')}%`
+      : null;
+
+    if (query.branchId) await this.branchesService.findOne(query.branchId);
+
+    const params = [
+      branchId,
+      query.includeInactive ?? false,
+      pattern,
+      query.brandId ?? null,
+      query.categoryId ?? null,
+      query.trackingMethod ?? null,
+    ];
+
+    return this.stockRepository.manager.transaction(
+      'REPEATABLE READ',
+      async (manager) => {
+        await manager.query('SET TRANSACTION READ ONLY');
+        const records: StockOverviewBreakdownRecord[] = await manager.query(
+          OVERVIEW_BREAKDOWN_SQL,
+          params,
+        );
+        const toRow = ({
+          breakdown_type: _breakdownType,
+          ...row
+        }: StockOverviewBreakdownRecord) => row;
+        return {
+          category: records
+            .filter((record) => record.breakdown_type === 'category')
+            .map(toRow),
+          brand: records
+            .filter((record) => record.breakdown_type === 'brand')
+            .map(toRow),
+        };
       },
     );
   }

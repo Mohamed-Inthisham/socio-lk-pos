@@ -12,6 +12,7 @@ import { StockMovement } from './entities/stock-movement.entity';
 import { ManualStockAdjustmentReason } from './enums/stock-movement-type.enum';
 import {
   OVERVIEW_BRANCHES_SQL,
+  OVERVIEW_BREAKDOWN_SQL,
   OVERVIEW_PAGE_SQL,
   OVERVIEW_SUMMARY_SQL,
 } from './stock-overview';
@@ -700,6 +701,216 @@ describe('StockService', () => {
           /ORDER BY name ASC, id ASC\s+LIMIT \$8::int OFFSET \$9::int/,
         );
       });
+    });
+  });
+
+  describe('getOverviewBreakdown', () => {
+    const rows = [
+      {
+        breakdown_type: 'category',
+        id: 'c1',
+        name: 'Phones',
+        product_count: 3,
+        total_quantity: 10,
+        in_stock: 1,
+        low_stock: 1,
+        out_of_stock: 1,
+        not_tracked: 0,
+      },
+      {
+        breakdown_type: 'brand',
+        id: 'b1',
+        name: 'Acme',
+        product_count: 3,
+        total_quantity: 10,
+        in_stock: 1,
+        low_stock: 1,
+        out_of_stock: 1,
+        not_tracked: 0,
+      },
+    ];
+
+    const answer = () => {
+      (
+        mockRepo as unknown as { manager: { transaction: jest.Mock } }
+      ).manager.transaction.mockImplementationOnce(
+        (_level: string, cb: (m: typeof mockManager) => unknown) =>
+          cb(mockManager),
+      );
+      mockManager.query.mockImplementation((sql: string) =>
+        Promise.resolve(sql === OVERVIEW_BREAKDOWN_SQL ? rows : []),
+      );
+    };
+
+    it('forwards filters and maps grouped results without applying stockStatus', async () => {
+      answer();
+
+      const result = await service.getOverviewBreakdown({
+        branchId: 'b1',
+        includeInactive: true,
+        search: 'phone',
+        brandId: 'brand-1',
+        categoryId: 'category-1',
+        trackingMethod: TrackingMethod.IMEI,
+        stockStatus: StockStatus.OUT_OF_STOCK,
+      });
+
+      expect(result).toEqual({
+        category: [
+          {
+            id: 'c1',
+            name: 'Phones',
+            product_count: 3,
+            total_quantity: 10,
+            in_stock: 1,
+            low_stock: 1,
+            out_of_stock: 1,
+            not_tracked: 0,
+          },
+        ],
+        brand: [
+          {
+            id: 'b1',
+            name: 'Acme',
+            product_count: 3,
+            total_quantity: 10,
+            in_stock: 1,
+            low_stock: 1,
+            out_of_stock: 1,
+            not_tracked: 0,
+          },
+        ],
+      });
+      expect(mockManager.query).toHaveBeenCalledWith(OVERVIEW_BREAKDOWN_SQL, [
+        'b1',
+        true,
+        '%phone%',
+        'brand-1',
+        'category-1',
+        TrackingMethod.IMEI,
+      ]);
+    });
+
+    it('returns empty groups safely', async () => {
+      answer();
+      mockManager.query.mockResolvedValue([]);
+
+      await expect(service.getOverviewBreakdown({})).resolves.toEqual({
+        category: [],
+        brand: [],
+      });
+    });
+
+    it.each([
+      TrackingMethod.QUANTITY,
+      TrackingMethod.IMEI,
+      TrackingMethod.SERIAL_NUMBER,
+    ])(
+      'forwards the %s tracking method without changing the aggregation scope',
+      async (trackingMethod) => {
+        answer();
+
+        await service.getOverviewBreakdown({ trackingMethod });
+
+        expect(mockManager.query).toHaveBeenCalledWith(OVERVIEW_BREAKDOWN_SQL, [
+          null,
+          false,
+          null,
+          null,
+          null,
+          trackingMethod,
+        ]);
+      },
+    );
+
+    it('maps an already-aggregated mixed-status result without inventing product rows', async () => {
+      answer();
+      const mixedRows = [
+        {
+          breakdown_type: 'category',
+          id: 'c1',
+          name: 'Phones',
+          product_count: 4,
+          total_quantity: 12,
+          in_stock: 1,
+          low_stock: 1,
+          out_of_stock: 1,
+          not_tracked: 1,
+        },
+        {
+          breakdown_type: 'brand',
+          id: 'b1',
+          name: 'Acme',
+          product_count: 4,
+          total_quantity: 12,
+          in_stock: 1,
+          low_stock: 1,
+          out_of_stock: 1,
+          not_tracked: 1,
+        },
+      ];
+      mockManager.query.mockImplementation((sql: string) =>
+        Promise.resolve(sql === OVERVIEW_BREAKDOWN_SQL ? mixedRows : []),
+      );
+
+      const result = await service.getOverviewBreakdown({
+        branchId: 'branch-1',
+      });
+
+      expect(result.category[0]).toEqual(
+        expect.objectContaining({
+          product_count: 4,
+          total_quantity: 12,
+          in_stock: 1,
+          low_stock: 1,
+          out_of_stock: 1,
+          not_tracked: 1,
+        }),
+      );
+      expect(result.brand[0]).toEqual(
+        expect.objectContaining({ product_count: 4, total_quantity: 12 }),
+      );
+      expect(mockBranchesService.findOne).toHaveBeenCalledWith('branch-1');
+    });
+
+    it('has one product-level aggregation layer before category and brand grouping', () => {
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('GROUP BY s.product_id');
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('GROUP BY u.product_id');
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        'LEFT JOIN stock_scope ss ON ss.product_id = p.id',
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        'LEFT JOIN unit_scope us ON us.product_id = p.id',
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        "SELECT 'category'::text AS breakdown_type",
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        "SELECT 'brand'::text AS breakdown_type",
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        'GROUP BY breakdown_type, id, name',
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('SUM(quantity)');
+      expect(OVERVIEW_BREAKDOWN_SQL).not.toMatch(/\$7/);
+    });
+
+    it('reuses the existing status semantics for missing, untracked and zero stock', () => {
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('ss.any_managed IS FALSE');
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('COALESCE(ss.quantity, 0)');
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        "WHEN COALESCE(ss.quantity, 0) = 0 THEN 'OUT_OF_STOCK'",
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain(
+        "WHEN COALESCE(ss.quantity, 0) <= COALESCE(ss.min_quantity, 0) THEN 'LOW_STOCK'",
+      );
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain("'NOT_TRACKED'");
+    });
+
+    it('does not read cost fields or raw entities', () => {
+      expect(OVERVIEW_BREAKDOWN_SQL).not.toMatch(/buying|cost|SELECT\s+\*/i);
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('LEFT JOIN stock_scope');
+      expect(OVERVIEW_BREAKDOWN_SQL).toContain('LEFT JOIN unit_scope');
     });
   });
 

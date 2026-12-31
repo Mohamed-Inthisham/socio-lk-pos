@@ -104,9 +104,10 @@ const renderReports = (route = "/stock-reports?report=current") =>
   });
 
 const url = () => screen.getByTestId("url").textContent;
-const lastParams = () => overviewGet.mock.lastCall[1].params;
+const overviewPageCalls = () => overviewGet.mock.calls.filter(([, config]) => config?.params?.limit === 25);
+const lastParams = () => overviewPageCalls().at(-1)[1].params;
 const card = (label) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
-const heading = () => screen.getByRole("heading", { level: 2 });
+const heading = () => screen.getByRole("heading", { level: 2, name: /^Products/ });
 const searchBox = () => screen.getByRole("searchbox", { name: "Search products" });
 const inactiveBox = () => screen.getByRole("checkbox", { name: "Include inactive products" });
 const pick = async (user, current, name) => {
@@ -129,6 +130,9 @@ describe("InventoryOverview", () => {
       url === "/branches" ? Promise.resolve({ data: branchList })
         : url === "/brands" ? Promise.resolve({ data: [{ id: "b1", name: "Samsung" }] })
           : url === "/categories" ? Promise.resolve({ data: [{ id: "c1", name: "Phones" }] })
+            : url === "/stock/overview" && config?.params?.limit === 6 ? Promise.resolve({ data: overview([]) })
+              : url === "/stock/overview/breakdown" ? Promise.resolve({ data: { category: [], brand: [] } })
+              : url === "/stock/movements" ? Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } })
             : overviewGet(url, config),
     );
   });
@@ -139,7 +143,7 @@ describe("InventoryOverview", () => {
     renderAs();
 
     await screen.findAllByText("No products to show.");
-    expect(overviewGet).toHaveBeenCalledTimes(1);
+    expect(overviewPageCalls()).toHaveLength(1);
     expect(overviewGet).toHaveBeenCalledWith("/stock/overview", { params: { page: 1, limit: 25, includeInactive: false } });
   });
 
@@ -262,7 +266,7 @@ describe("InventoryOverview", () => {
 
     expect(await rowOf("Galaxy A15")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(overviewGet).toHaveBeenCalledTimes(2);
+    expect(overviewPageCalls()).toHaveLength(2);
   });
 
   it("keeps the newest answer when an older one arrives late", async () => {
@@ -278,7 +282,7 @@ describe("InventoryOverview", () => {
         </Provider>
       </StrictMode>,
     );
-    await waitFor(() => expect(overviewGet).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(overviewPageCalls()).toHaveLength(2));
 
     await act(async () => { newer.resolve({ data: overview([cable]) }); });
     await act(async () => { older.resolve({ data: overview([product()]) }); });
@@ -374,12 +378,10 @@ describe("InventoryOverview", () => {
       renderAs();
 
       await table();
-      expect(card("Total products")).toHaveTextContent("120");
-      expect(card("In stock")).toHaveTextContent("70");
-      expect(card("Low stock")).toHaveTextContent("20");
-      expect(card("Out of stock")).toHaveTextContent("25");
-      expect(card("Not tracked")).toHaveTextContent("5");
-      expect(card("Total quantity")).toHaveTextContent("942");
+      expect(card("Total stock quantity")).toHaveTextContent("942");
+      expect(card("In-stock products")).toHaveTextContent("70");
+      expect(card("Low-stock products")).toHaveTextContent("20");
+      expect(card("Out-of-stock products")).toHaveTextContent("25");
     });
 
     it("takes the heading's count from meta, while the table shows one page", async () => {
@@ -398,16 +400,16 @@ describe("InventoryOverview", () => {
       renderAs();
 
       expect(heading()).toHaveTextContent(/^Products$/);
-      expect(card("Total products")).toHaveTextContent("—");
+      expect(card("Total stock quantity")).toHaveTextContent("—");
     });
 
     it("shows a real zero when the backend counts none", async () => {
-      overviewGet.mockResolvedValue({ data: overview([], { summary: { ...SUMMARY, total_products: 0 } }) });
+      overviewGet.mockResolvedValue({ data: overview([], { summary: { ...SUMMARY, total_products: 0, total_quantity: 0 } }) });
 
       renderAs();
 
       await waitFor(() => expect(heading()).toHaveTextContent("Products (0)"));
-      expect(card("Total products")).toHaveTextContent("0");
+      expect(card("Total stock quantity")).toHaveTextContent("0");
     });
 
     it("keeps the cards when the page changes", async () => {
@@ -420,7 +422,7 @@ describe("InventoryOverview", () => {
 
       await waitFor(() => expect(lastParams().page).toBe(2));
       await table();
-      expect(card("Total products")).toHaveTextContent("120");
+      expect(card("Total stock quantity")).toHaveTextContent("942");
     });
 
     it("keeps the cards under a status filter, while the count follows it", async () => {
@@ -434,8 +436,8 @@ describe("InventoryOverview", () => {
       await pick(user, /All statuses/, "Low stock");
 
       await waitFor(() => expect(heading()).toHaveTextContent("Products (20)"));
-      expect(card("Low stock")).toHaveTextContent("20");
-      expect(card("Total products")).toHaveTextContent("120");
+      expect(card("Low-stock products")).toHaveTextContent("20");
+      expect(card("Total stock quantity")).toHaveTextContent("942");
     });
 
     it("blanks the figures after a failure, so they can't describe other filters", async () => {
@@ -449,7 +451,7 @@ describe("InventoryOverview", () => {
       await pick(user, /All statuses/, "Low stock");
 
       expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(card("Total products")).toHaveTextContent("—");
+      expect(card("Total stock quantity")).toHaveTextContent("—");
       expect(heading()).toHaveTextContent(/^Products$/);
     });
   });
@@ -536,13 +538,13 @@ describe("InventoryOverview", () => {
         renderAs(adminUser, `/inventory?branchId=${closedShop.id}`);
         await act(async () => {});
 
-        expect(overviewGet).not.toHaveBeenCalled();
+        expect(overviewPageCalls()).toHaveLength(0);
         expect(document.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
 
         await arrive();
 
         await table();
-        expect(overviewGet).toHaveBeenCalledTimes(1);
+        expect(overviewPageCalls()).toHaveLength(1);
         expect(lastParams().branchId).toBe(closedShop.id);
         expect(url()).toBe(`?branchId=${closedShop.id}`);
       });
@@ -553,13 +555,13 @@ describe("InventoryOverview", () => {
 
         renderAs(adminUser, "/inventory?branchId=branch-gone");
         await act(async () => {});
-        expect(overviewGet).not.toHaveBeenCalled();
+        expect(overviewPageCalls()).toHaveLength(0);
 
         await arrive();
 
         await table();
         expect(url()).toBe("");
-        expect(overviewGet).toHaveBeenCalledTimes(1);
+        expect(overviewPageCalls()).toHaveLength(1);
         expect(lastParams()).toEqual({ page: 1, limit: 25, includeInactive: false });
         expect(screen.queryByRole("alert")).not.toBeInTheDocument();
         expect(screen.getByRole("button", { name: /All branches/ })).toBeInTheDocument();
@@ -572,7 +574,7 @@ describe("InventoryOverview", () => {
 
         await rows();
         expect(url()).toBe("?stockStatus=LOW_STOCK&includeInactive=true");
-        expect(overviewGet).toHaveBeenCalledTimes(1);
+        expect(overviewPageCalls()).toHaveLength(1);
         expect(lastParams()).toEqual({ page: 1, limit: 25, includeInactive: true, stockStatus: "LOW_STOCK" });
       });
 
@@ -583,7 +585,7 @@ describe("InventoryOverview", () => {
         renderAs();
 
         await table();
-        expect(overviewGet).toHaveBeenCalledTimes(1);
+        expect(overviewPageCalls()).toHaveLength(1);
       });
 
       it("doesn't ask again when the list arrives and the URL names no branch", async () => {
@@ -594,7 +596,7 @@ describe("InventoryOverview", () => {
         await table();
         await arrive();
 
-        expect(overviewGet).toHaveBeenCalledTimes(1);
+        expect(overviewPageCalls()).toHaveLength(1);
       });
 
       it("drops an answer in flight when the URL moves to a branch still being checked", async () => {
@@ -611,7 +613,7 @@ describe("InventoryOverview", () => {
           </>,
           { route: "/inventory", preloadedState: { auth: authState(adminUser), branches: branchesState([mainShop]) } },
         );
-        await waitFor(() => expect(overviewGet).toHaveBeenCalledTimes(1));
+        await waitFor(() => expect(overviewPageCalls()).toHaveLength(1));
 
         await user.click(screen.getByRole("link", { name: "Open City Shop" }));
         await act(async () => { older.resolve({ data: overview([product()]) }); });
@@ -624,7 +626,7 @@ describe("InventoryOverview", () => {
 
         expect(await rowOf("USB Cable")).toBeInTheDocument();
         expect(screen.queryByText("Galaxy A15")).not.toBeInTheDocument();
-        expect(overviewGet).toHaveBeenCalledTimes(2);
+        expect(overviewPageCalls()).toHaveLength(2);
         expect(lastParams().branchId).toBe(cityShop.id);
       });
 
@@ -663,7 +665,7 @@ describe("InventoryOverview", () => {
         renderAs(managerUser, "/inventory?branchId=branch-gone");
 
         await table();
-        expect(overviewGet).toHaveBeenCalledTimes(1);
+        expect(overviewPageCalls()).toHaveLength(1);
         expect(lastParams().branchId).toBeUndefined();
       });
     });
@@ -749,13 +751,13 @@ describe("InventoryOverview", () => {
 
       renderAs(adminUser, "/inventory?page=1");
       await table();
-      const before = overviewGet.mock.calls.length;
+      const before = overviewPageCalls().length;
 
       await user.type(searchBox(), "gal");
 
       await waitFor(() => expect(url()).toBe("?search=gal"));
       await waitFor(() => expect(lastParams().search).toBe("gal"));
-      expect(overviewGet.mock.calls.length).toBe(before + 1);
+      expect(overviewPageCalls().length).toBe(before + 1);
     });
 
     it("waits for two characters", async () => {
@@ -764,13 +766,13 @@ describe("InventoryOverview", () => {
 
       renderAs();
       await table();
-      const before = overviewGet.mock.calls.length;
+      const before = overviewPageCalls().length;
 
       await user.type(searchBox(), "g{Enter}");
 
       expect(screen.getByText("Type at least 2 characters to search.")).toBeInTheDocument();
       expect(url()).toBe("");
-      expect(overviewGet.mock.calls.length).toBe(before);
+      expect(overviewPageCalls().length).toBe(before);
     });
 
     it("clears every filter from the URL and asks for the defaults", async () => {
@@ -919,6 +921,280 @@ describe("InventoryOverview", () => {
         categoryId: "c1",
         trackingMethod: "IMEI",
       }));
+    });
+  });
+
+  describe("Dashboard", () => {
+    it("renders summary cards, low-stock alerts and recent ledger activity", async () => {
+      const lowStock = product({ id: "p-low", name: "Low Phone", sku: "LOW-001", quantity: 2, min_quantity: 5, stock_status: "LOW_STOCK" });
+      const movement = {
+        id: "movement-1",
+        product_name: "Low Phone",
+        branch_name: mainShop.name,
+        movement_type: "SUPPLIER_RETURN",
+        quantity_delta: -1,
+        created_at: "2026-12-31T00:00:00.000Z",
+      };
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([lowStock]) });
+        if (url === "/stock/movements") return Promise.resolve({ data: { data: [movement], meta: { total: 1, page: 1, limit: 6, totalPages: 1, hasNext: false, hasPrev: false } } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+
+      expect((await screen.findAllByText("Low Phone")).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText("Supplier return")).toBeInTheDocument();
+      expect(screen.getByText("-1")).toBeInTheDocument();
+      expect(card("Total stock quantity")).toHaveTextContent("942");
+      expect(screen.getByRole("link", { name: "View report" })).toHaveAttribute("href", "/stock-reports?report=low");
+      expect(screen.getByRole("link", { name: "View history" })).toHaveAttribute("href", "/inventory/movements");
+    });
+
+    it("renders category and brand current-stock breakdowns", async () => {
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([]) });
+        if (url === "/stock/overview/breakdown") return Promise.resolve({ data: {
+          category: [{ id: "c1", name: "Phones", product_count: 4, total_quantity: 18, in_stock: 2, low_stock: 1, out_of_stock: 1, not_tracked: 0 }],
+          brand: [{ id: "b1", name: "Samsung", product_count: 4, total_quantity: 18, in_stock: 2, low_stock: 1, out_of_stock: 1, not_tracked: 0 }],
+        } });
+        if (url === "/stock/movements") return Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+
+      expect(await screen.findByRole("heading", { name: "Category stock breakdown" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Brand stock breakdown" })).toBeInTheDocument();
+      expect(screen.getByText("Phones")).toBeInTheDocument();
+      expect(screen.getByText("Samsung")).toBeInTheDocument();
+      expect(screen.getAllByText("18")).toHaveLength(2);
+    });
+
+    it("preserves complete totals with an accurate Other row for large breakdowns", async () => {
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      const categories = Array.from({ length: 9 }, (_, index) => ({
+        id: `c${index}`,
+        name: `Category ${index}`,
+        product_count: index < 8 ? index + 2 : 1,
+        total_quantity: index < 8 ? (index + 1) * 10 : 37,
+        in_stock: index < 8 ? index + 1 : 4,
+        low_stock: index < 8 ? 1 : 3,
+        out_of_stock: index < 8 ? 0 : 2,
+        not_tracked: 0,
+      }));
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([]) });
+        if (url === "/stock/overview/breakdown") return Promise.resolve({ data: { category: categories, brand: [] } });
+        if (url === "/stock/movements") return Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+
+      expect(await screen.findByText("Other")).toBeInTheDocument();
+      const otherRow = within(screen.getByRole("region", { name: "Category stock breakdown" })).getByText("Other").closest("tr");
+      expect(within(otherRow).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Other", "1", "37", "3", "2"]);
+      expect(screen.getByText("Showing the 8 largest groups and an accurate Other total.")).toBeInTheDocument();
+    });
+
+    it("shows independent breakdown loading, error and empty states", async () => {
+      const breakdown = deferred();
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([]) });
+        if (url === "/stock/overview/breakdown") return breakdown.promise;
+        if (url === "/stock/movements") return Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+      expect(await screen.findByText("Loading category breakdownâ€¦")).toBeInTheDocument();
+      expect(screen.getByText("Loading brand breakdownâ€¦")).toBeInTheDocument();
+
+      breakdown.resolve({ data: { category: [], brand: [] } });
+      expect(await screen.findByText("No category stock data is available.")).toBeInTheDocument();
+      expect(screen.getByText("No brand stock data is available.")).toBeInTheDocument();
+    });
+
+    it("shows a breakdown error without changing the existing dashboard sections", async () => {
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([]) });
+        if (url === "/stock/overview/breakdown") return Promise.reject(new Error("breakdown failed"));
+        if (url === "/stock/movements") return Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+
+      expect(await screen.findAllByText("Couldn’t load stock breakdowns.")).toHaveLength(2);
+      expect(screen.getByText("No products require attention.")).toBeInTheDocument();
+    });
+
+    it("prevents an older breakdown response from overwriting newer branch data", async () => {
+      const user = userEvent.setup();
+      const requests = [];
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([]) });
+        if (url === "/stock/overview/breakdown") {
+          const request = deferred();
+          requests.push({ params: config.params, request });
+          return request.promise;
+        }
+        if (url === "/stock/movements") return Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+      await waitFor(() => expect(requests).toHaveLength(1));
+      await pick(user, /All branches/, cityShop.name);
+      await waitFor(() => expect(requests).toHaveLength(2));
+
+      requests[1].request.resolve({ data: {
+        category: [{ id: "new-category", name: "City Phones", product_count: 1, total_quantity: 2, in_stock: 1, low_stock: 0, out_of_stock: 0, not_tracked: 0 }],
+        brand: [{ id: "new-brand", name: "City Brand", product_count: 1, total_quantity: 2, in_stock: 1, low_stock: 0, out_of_stock: 0, not_tracked: 0 }],
+      } });
+      expect(await screen.findByText("City Phones")).toBeInTheDocument();
+
+      requests[0].request.resolve({ data: {
+        category: [{ id: "old-category", name: "Old Phones", product_count: 1, total_quantity: 9, in_stock: 1, low_stock: 0, out_of_stock: 0, not_tracked: 0 }],
+        brand: [{ id: "old-brand", name: "Old Brand", product_count: 1, total_quantity: 9, in_stock: 1, low_stock: 0, out_of_stock: 0, not_tracked: 0 }],
+      } });
+      await Promise.resolve();
+      expect(screen.queryByText("Old Phones")).not.toBeInTheDocument();
+      expect(requests[1].params.branchId).toBe(cityShop.id);
+    });
+
+    it("refreshes breakdown data for search using the dashboard's supported filters", async () => {
+      const user = userEvent.setup();
+      const breakdownParams = [];
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return Promise.resolve({ data: overview([]) });
+        if (url === "/stock/overview/breakdown") {
+          breakdownParams.push(config.params);
+          return Promise.resolve({ data: { category: [], brand: [] } });
+        }
+        if (url === "/stock/movements") return Promise.resolve({ data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } });
+        return overviewGet(url, config);
+      });
+
+      renderAs(adminUser, "/inventory");
+      await waitFor(() => expect(breakdownParams).toHaveLength(1));
+      expect(breakdownParams[0]).toMatchObject({ includeInactive: false });
+
+      await user.type(searchBox(), "gal");
+      await waitFor(() => expect(breakdownParams.some((params) => params.search === "gal")).toBe(true));
+    });
+
+    it("shows empty states when there are no alerts or recent movements", async () => {
+      overviewGet.mockResolvedValue({ data: overview([], { summary: { ...SUMMARY, total_products: 0, total_quantity: 0, in_stock: 0, low_stock: 0, out_of_stock: 0 } }) });
+      renderAs();
+
+      expect(await screen.findByText("No products require attention.")).toBeInTheDocument();
+      expect(screen.getByText("No recent inventory activity.")).toBeInTheDocument();
+      expect(screen.getByText("No stock distribution data is available.")).toBeInTheDocument();
+    });
+
+    it("ignores stale branch responses and refreshes both dashboard sections", async () => {
+      const user = userEvent.setup();
+      const lowRequests = [];
+      const activityRequests = [];
+      const oldLow = product({ id: "old-low", name: "Old Branch Low", sku: "OLD-001" });
+      const newLow = product({ id: "new-low", name: "City Branch Low", sku: "CITY-001" });
+      const oldActivity = { id: "old-activity", product_name: "Old Branch Activity", branch_name: mainShop.name, movement_type: "SALE", quantity_delta: -1, created_at: "2026-12-30T00:00:00.000Z" };
+      const newActivity = { id: "new-activity", product_name: "City Branch Activity", branch_name: cityShop.name, movement_type: "OPENING_BALANCE", quantity_delta: 1, created_at: "2026-12-31T00:00:00.000Z" };
+      const response = (rows) => ({ data: overview(rows) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) {
+          const request = deferred();
+          lowRequests.push({ params: config.params, request });
+          return request.promise;
+        }
+        if (url === "/stock/movements") {
+          const request = deferred();
+          activityRequests.push({ params: config.params, request });
+          return request.promise;
+        }
+        return Promise.resolve({ data: overview([product()]) });
+      });
+
+      renderAs();
+      await waitFor(() => expect(lowRequests).toHaveLength(1));
+      await waitFor(() => expect(activityRequests).toHaveLength(1));
+
+      await pick(user, /All branches/, cityShop.name);
+      await waitFor(() => expect(lowRequests).toHaveLength(2));
+      await waitFor(() => expect(activityRequests).toHaveLength(2));
+
+      lowRequests[1].request.resolve(response([newLow]));
+      activityRequests[1].request.resolve({ data: { data: [newActivity], meta: { total: 1, page: 1, limit: 6, totalPages: 1, hasNext: false, hasPrev: false } } });
+      expect(await screen.findByText("City Branch Low")).toBeInTheDocument();
+      expect(screen.getByText("Opening balance")).toBeInTheDocument();
+      expect(screen.getByText("City Branch Activity")).toBeInTheDocument();
+
+      lowRequests[0].request.resolve(response([oldLow]));
+      activityRequests[0].request.resolve({ data: { data: [oldActivity], meta: { total: 1, page: 1, limit: 6, totalPages: 1, hasNext: false, hasPrev: false } } });
+      await Promise.resolve();
+      expect(screen.queryByText("Old Branch Low")).not.toBeInTheDocument();
+      expect(screen.queryByText("Old Branch Activity")).not.toBeInTheDocument();
+      expect(lowRequests[1].params.branchId).toBe(cityShop.id);
+      expect(activityRequests[1].params.branchId).toBe(cityShop.id);
+    });
+
+    it("passes the debounced product search to low-stock alerts", async () => {
+      const user = userEvent.setup();
+      const lowParams = [];
+      overviewGet.mockResolvedValue({ data: overview([product()]) });
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) {
+          lowParams.push(config.params);
+          return Promise.resolve({ data: overview([]) });
+        }
+        if (url === "/stock/movements") return Promise.resolve({ data: { data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } } });
+        return overviewGet(url, config);
+      });
+
+      renderAs();
+      await screen.findAllByText("Galaxy A15");
+      await user.type(searchBox(), "gal");
+
+      await waitFor(() => expect(lowParams.some((params) => params.search === "gal")).toBe(true));
+      const matching = lowParams.find((params) => params.search === "gal");
+      expect(matching).toMatchObject({ search: "gal", stockStatus: "LOW_STOCK" });
+    });
+
+    it("does not update dashboard state after unmounting", async () => {
+      const low = deferred();
+      const activity = deferred();
+      api.get.mockImplementation((url, config) => {
+        if (url === "/branches") return Promise.resolve({ data: branchList });
+        if (url === "/stock/overview" && config?.params?.limit === 6) return low.promise;
+        if (url === "/stock/movements") return activity.promise;
+        return Promise.resolve({ data: overview([product()]) });
+      });
+
+      const rendered = renderAs();
+      await act(async () => {});
+      rendered.unmount();
+      low.resolve({ data: overview([product()]) });
+      activity.resolve({ data: { data: [], meta: { total: 0, page: 1, limit: 6, totalPages: 0, hasNext: false, hasPrev: false } } });
+      await act(async () => {
+        await Promise.resolve();
+      });
     });
   });
 });

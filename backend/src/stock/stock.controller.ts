@@ -134,6 +134,39 @@ export class StockController {
     });
   }
 
+  @Get('overview/breakdown')
+  @Roles(UserRole.ADMIN, UserRole.MANAGER)
+  @ApiOperation({
+    summary: 'Current stock breakdown by category and brand',
+    description:
+      'Returns current product counts, quantities and stock-status counts ' +
+      "grouped by the product's direct category and brand. Supports the " +
+      'overview branch, active-product, search, brand, category and tracking ' +
+      'filters. The stockStatus filter is intentionally ignored so every ' +
+      'group contains all four status counts.',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      '{ category: [{ id, name, product_count, total_quantity, in_stock, ' +
+      'low_stock, out_of_stock, not_tracked }], brand: [...] }',
+  })
+  @ApiResponse({ status: 401, description: 'Not authenticated' })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Cashier access denied, or WRONG_BRANCH for a manager asking for another branch.',
+  })
+  async overviewBreakdown(
+    @Query() query: StockOverviewQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.stockService.getOverviewBreakdown({
+      ...query,
+      branchId: scopeBranch(user, query.branchId),
+    });
+  }
+
   // Before :id, which would otherwise take "overview" for an id.
   @Get('overview')
   @Roles(UserRole.ADMIN, UserRole.MANAGER)
