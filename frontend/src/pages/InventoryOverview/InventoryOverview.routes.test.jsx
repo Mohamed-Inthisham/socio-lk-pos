@@ -19,6 +19,7 @@ vi.mock("../../services/branchesService", async (importOriginal) => ({
 vi.mock("../../services/stockService", async (importOriginal) => ({
   ...(await importOriginal()),
   getStockOverview: vi.fn(),
+  getStockOverviewBreakdown: vi.fn(),
   getStockByProduct: vi.fn(),
 }));
 vi.mock("../../services/productsService", async (importOriginal) => ({
@@ -73,6 +74,7 @@ beforeEach(() => {
     summary: {},
     meta: { total: 1, page: 1, limit: 25, totalPages: 1, hasNext: false, hasPrev: false },
   });
+  stockService.getStockOverviewBreakdown.mockResolvedValue({ category: [], brand: [] });
   stockService.getStockByProduct.mockResolvedValue([]);
   productsService.getProduct.mockReturnValue(new Promise(() => {}));
   productUnitsService.listAllProductUnits.mockResolvedValue([]);

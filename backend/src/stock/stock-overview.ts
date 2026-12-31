@@ -112,7 +112,7 @@ const stockStatusSql = (
  * $1 branch or null, $2 includeInactive, $3 search pattern or null,
  * $4 brand, $5 category, $6 tracking method.
  */
-const OVERVIEW_CTE = `WITH stock_scope AS (
+export const OVERVIEW_CTE = `WITH stock_scope AS (
   SELECT s.product_id,
          bool_or(s.manage_stock) AS any_managed,
          COALESCE(SUM(s.quantity) FILTER (WHERE s.manage_stock), 0)::int AS quantity,
@@ -151,6 +151,60 @@ const OVERVIEW_CTE = `WITH stock_scope AS (
      AND ($5::uuid IS NULL OR p.category_id = $5::uuid)
      AND ($6::text IS NULL OR p.tracking_method = $6::text)
 )`;
+
+export interface StockOverviewBreakdownRecord {
+  breakdown_type: 'category' | 'brand';
+  id: string;
+  name: string;
+  product_count: number;
+  total_quantity: number;
+  in_stock: number;
+  low_stock: number;
+  out_of_stock: number;
+  not_tracked: number;
+}
+
+export interface StockOverviewBreakdownRow {
+  id: string;
+  name: string;
+  product_count: number;
+  total_quantity: number;
+  in_stock: number;
+  low_stock: number;
+  out_of_stock: number;
+  not_tracked: number;
+}
+
+export interface StockOverviewBreakdownResponse {
+  category: StockOverviewBreakdownRow[];
+  brand: StockOverviewBreakdownRow[];
+}
+
+/**
+ * Groups the same product-level overview rows used by the cards and table.
+ * Stock and unit rows have already been reduced per product by OVERVIEW_CTE,
+ * so grouping here cannot multiply quantities. The stockStatus filter is
+ * deliberately not applied: each group contains all status counts.
+ */
+export const OVERVIEW_BREAKDOWN_SQL = `${OVERVIEW_CTE}
+SELECT breakdown_type, id, name,
+       COUNT(*)::int AS product_count,
+       COALESCE(SUM(quantity), 0)::int AS total_quantity,
+       COUNT(*) FILTER (WHERE stock_status = '${StockStatus.IN_STOCK}')::int AS in_stock,
+       COUNT(*) FILTER (WHERE stock_status = '${StockStatus.LOW_STOCK}')::int AS low_stock,
+       COUNT(*) FILTER (WHERE stock_status = '${StockStatus.OUT_OF_STOCK}')::int AS out_of_stock,
+       COUNT(*) FILTER (WHERE stock_status = '${StockStatus.NOT_TRACKED}')::int AS not_tracked
+  FROM (
+    SELECT 'category'::text AS breakdown_type, category_id AS id, category_name AS name,
+           quantity, stock_status
+      FROM overview
+    UNION ALL
+    SELECT 'brand'::text AS breakdown_type, brand_id AS id, brand_name AS name,
+           quantity, stock_status
+      FROM overview
+  ) grouped
+ GROUP BY breakdown_type, id, name
+ ORDER BY breakdown_type ASC, name ASC, id ASC`;
 
 /**
  * The cards, and the row count behind meta. $7 (status or null) narrows only

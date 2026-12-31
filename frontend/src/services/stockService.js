@@ -58,6 +58,23 @@ export const getStockOverview = async (params = {}) => {
   return response.data;
 };
 
+/**
+ * Get current stock grouped by product category and brand. The backend uses
+ * the same branch scope and stock classification as getStockOverview and
+ * deliberately returns all statuses even when a table stockStatus filter is
+ * supplied.
+ */
+export const getStockOverviewBreakdown = async (params = {}) => {
+  const query = Object.fromEntries(
+    Object.entries(params).filter(
+      ([, v]) => v !== undefined && v !== null && v !== "",
+    ),
+  );
+
+  const response = await api.get("/stock/overview/breakdown", { params: query });
+  return response.data;
+};
+
 /** Read-only, paginated movement history for Admins and Managers. */
 export const getStockMovements = async (filters = {}) => {
   const params = Object.fromEntries(
